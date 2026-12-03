@@ -342,15 +342,25 @@ function linkId(u){
     return site + ":" + id;
   } catch(e){ return null; }
 }
+function isChapterLink(u){
+  try { return /^\/(?:b|book|novel|series|n)\/[^\/]+\/[^\/]+/i.test(new URL(u).pathname); } catch(e){ return false; }
+}
 function chapterNum(...parts){
   for (const raw of parts){
     if (!raw) continue; let s = String(raw); try { s = decodeURIComponent(s); } catch(e) {}
-    const m = s.match(/chapter[\s\-_:]*(\d{1,5})/i) || s.match(/(?:الفصل|فصل)\s*(\d{1,5})/) || s.match(/\bch(?:ap)?[.\-_ ]?(\d{1,5})\b/i);
+    const m = s.match(/chapter[\s\-_:]*(\d{1,5})(?!\d)/i) || s.match(/(?:الفصل|فصل)\s*(\d{1,5})/) || s.match(/\bch(?:ap)?[.\-_ ]?(\d{1,5})\b/i);
     if (m) return +m[1];
   }
   return 0;
 }
-const readLink = n => n.lastChapterUrl || n.url || "";
+// novelping is the main link wherever the novel is known there. Nothing saved is rewritten: the
+// old link stays on the novel as a fallback. novelbin shares the slugs, so its chapter links carry over.
+function npChapter(u){
+  const m = String(u || "").match(/^https?:\/\/(?:www\.)?novelbin\.[a-z]+\/(?:b|book)\/([^\/?#]+)(\/[^?#]*)?/i);
+  return m && catBy.slug.has(m[1]) ? npUrl(m[1]) + (m[2] || "") : u;
+}
+const mainUrl = n => { const c = catFor(n); if (!c) return n.url || ""; return /^https?:\/\/(www\.)?novelping\./i.test(n.url || "") && linkId(n.url) === "novelping:" + c.slug ? n.url : npUrl(c.slug); };
+const readLink = n => n.lastChapterUrl ? npChapter(n.lastChapterUrl) : mainUrl(n);
 // reading happens on another site the app cannot see, so remember what was opened and ask on return
 function readingLink(a, n){
   a.addEventListener("click", () => { try { localStorage.setItem("away", JSON.stringify({key: n.key, ch: Number(n.chapter) || 0, at: Date.now()})); } catch(e) {} });
@@ -410,7 +420,9 @@ async function applyChapter(n, ch, url){
 async function handleLink({url = "", title = "", text = ""}){
   if (!url){ const m = (text + " " + title).match(/https?:\/\/[^\s]+/); url = m ? m[0] : ""; }
   const ch = chapterNum(url, title, text); const n = matchNovel(url, title + " " + text);
-  if (n && ch){ await applyChapter(n, ch, url); return; }
+  if (n && ch){ await applyChapter(n, ch, url); detail(n.key); return; }
+  // a novel's own page: just open it here. A deeper link is a chapter whose number we could not read, so ask
+  if (n && !isChapterLink(url)){ detail(n.key); return; }
   linkSheet(url, ch, title || text, n);
 }
 // when the link did not identify the novel or the chapter, ask once and remember the link for next time
@@ -423,7 +435,7 @@ function linkSheet(url, ch, title, guess){
   q.value = guess ? guess.title : (title || "").replace(/(chapter|ch\.?|الفصل)[\s\S]*$/i, "").replace(/[|\-–—:]+\s*$/, "").trim().slice(0, 60);
   const l2 = el("label", "f", "أي رواية؟"); l2.appendChild(q); f.appendChild(l2);
   const box = el("div", "list-opt"); f.appendChild(box);
-  const pick = async n => { const c = parseInt(chIn.value) || 0; if (!c){ chIn.focus(); return; } back(); await applyChapter(n, c, url); };
+  const pick = async n => { const c = parseInt(chIn.value) || 0; if (!c){ chIn.focus(); return; } back(); await applyChapter(n, c, url); setTimeout(() => { if (detailKey !== n.key) detail(n.key); }, 80); };
   const paint = () => {
     box.innerHTML = ""; const k = KEY(q.value);
     const score = n => { if (!k) return 0; const t = KEY(n.title); return Math.max(similar(t, k), t.includes(k) ? 0.95 : 0, k.includes(t) && t.length > 5 ? 0.9 : 0); };
@@ -529,8 +541,10 @@ function drawDetail(){
   w.appendChild(progress(n));
   const a = el("div", "acts");
   a.append(btn("btn primary plus", "+1 فصل", () => bump(n, 1)), Object.assign(btn("btn minus", "−1", () => bump(n, -1), "تراجع فصل"), {dir: "ltr"}));
-  if (n.lastChapterUrl){ const l = el("a", "btn", "أكمل القراءة"); l.href = n.lastChapterUrl; l.target = "_blank"; l.rel = "noopener"; a.appendChild(readingLink(l, n)); }
-  if (n.url){ const l = el("a", "btn", "صفحة الرواية"); l.href = n.url; l.target = "_blank"; l.rel = "noopener"; a.appendChild(l); }
+  if (n.lastChapterUrl){ const l = el("a", "btn", "أكمل القراءة"); l.href = npChapter(n.lastChapterUrl); l.target = "_blank"; l.rel = "noopener"; a.appendChild(readingLink(l, n)); }
+  const home = mainUrl(n);
+  if (home){ const l = el("a", "btn", "صفحة الرواية"); l.href = home; l.target = "_blank"; l.rel = "noopener"; a.appendChild(l); }
+  if (n.url && n.url !== home){ const l = el("a", "btn", "الرابط الأصلي"); l.href = n.url; l.target = "_blank"; l.rel = "noopener"; a.appendChild(readingLink(l, n)); }
   a.appendChild(btn("btn", "تحديث من رابط", () => pasteSheet(n)));
   w.appendChild(a);
   if (n.status !== "done" && n.status !== "dropped"){ const qa = el("div", "acts"); qa.append(...queueButtons(n)); w.appendChild(qa); }
@@ -847,7 +861,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   try { await openDB(); await loadAll(); if (!meta.firstSeen) await setMeta("firstSeen", Date.now()); }
   catch(e){ $("#list").innerHTML = ""; const x = el("div", "empty"); x.append(el("b", "", "تعذّر فتح التخزين"), el("span", "", "افتح التطبيق في متصفح Chrome عادي، لا في وضع التصفح الخفي.")); $("#list").appendChild(x); return; }
   setTab("lib");
-  loadCatalog().then(() => { if (tab === "lib") render(); });
+  const catReady = loadCatalog().then(() => { if (tab === "lib") render(); if (detailKey) drawDetail(); }).catch(() => {});
   if (navigator.storage && navigator.storage.persist){ try { const p = await navigator.storage.persist(); meta.persisted = p; } catch(e) {} }
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
   // opened from Android's share menu: index.html?title=…&text=…&url=…
@@ -855,6 +869,8 @@ document.addEventListener("DOMContentLoaded", async () => {
   if (sp.has("url") || sp.has("text")){
     history.replaceState(null, "", location.pathname);
     try { localStorage.removeItem("away"); } catch(e) {}
+    // wait a moment for the saved catalog (it helps match the name), never for a slow network
+    if (lib().length) await Promise.race([catReady, new Promise(r => setTimeout(r, 2500))]);
     if (lib().length) handleLink({url: sp.get("url") || "", title: sp.get("title") || "", text: sp.get("text") || ""});
     else toast("استورد مكتبتك أولًا، ثم شارك الفصل مرة أخرى");
   }

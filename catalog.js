@@ -218,7 +218,8 @@ function renderCatalog(){
   so.onchange = () => { cview.sort = so.value; cview.shown = 40; saveCview(); renderCatalog(); };
   const hm = btn("pill" + (cview.hideMine ? " on" : ""), cview.hideMine ? "إخفاء ما في مكتبتي ✓" : "إخفاء ما في مكتبتي", () => { cview.hideMine = !cview.hideMine; saveCview(); renderCatalog(); });
   const l1 = el("label", "sort"); l1.appendChild(st); const l2 = el("label", "sort"); l2.appendChild(so);
-  row.append(hm, el("span", "bar-left"), l1, l2); row.children[1].remove(); box.appendChild(row);
+  row.append(hm, l1, l2); box.appendChild(row);
+  box.appendChild(btn("btn primary discover-btn", "✨ اكتشف رواية جديدة", discoverPage));
 
   const q = KEY(cview.q); mineIdx = buildMine();
   let items = CAT.items.map(r => catBy.slug.get(r[0])).filter(it =>
@@ -234,7 +235,7 @@ function renderCatalog(){
   if (items.length > cview.shown) list.appendChild(btn("btn more", "عرض المزيد (" + (items.length - cview.shown) + ")", () => { cview.shown += 60; renderCatalog(); }));
   mineIdx = null;
 }
-function catCard(it){
+function catCard(it, after){
   const c = el("article", "card cat-card");
   const cv = btn("cover", "", () => catDetail(it), "تفاصيل " + it.title); const im = document.createElement("img"); im.src = npCover(it.slug); im.alt = ""; im.loading = "lazy"; im.onerror = () => { cv.textContent = it.title.charAt(0); }; cv.appendChild(im);
   const body = el("div", "body");
@@ -244,11 +245,56 @@ function catCard(it){
   body.appendChild(el("p", "sub", (it.latest ? "آخر فصل " + it.latest.toLocaleString("ar") + " · " : "") + (it.full ? "مكتملة" : "مستمرة")));
   if (it.genres.length){ const tg = el("div", "tags"); it.genres.slice(0, 4).forEach(g => tg.appendChild(el("span", "tag", g))); body.appendChild(tg); }
   const a = el("div", "acts"); const mine = inLibrary(it);
-  if (mine) a.appendChild(btn("btn", "في مكتبتك ✓", () => { setTab("lib"); setTimeout(() => detail(mine.key), 50); }));
-  else a.appendChild(btn("btn primary", "+ أضف", () => addFromCatalog(it)));
+  if (mine) a.appendChild(btn("btn", "في مكتبتك ✓", () => { if (after){ detail(mine.key); return; } setTab("lib"); setTimeout(() => detail(mine.key), 50); }));
+  else a.appendChild(btn("btn primary", "+ أضف", () => addFromCatalog(it, after)));
   const l = el("a", "btn", "صفحتها"); l.href = npUrl(it.slug); l.target = "_blank"; l.rel = "noopener"; a.appendChild(l);
   body.appendChild(a); c.append(cv, body); return c;
 }
+/* ---------- «اكتشف»: a handful of novels that suit your taste, and one picked at random ---------- */
+let disc = {genre: "", min: 0}, discSeen = new Set(), discShown = [];
+try { Object.assign(disc, JSON.parse(localStorage.getItem("disc") || "{}")); } catch(e) {}
+// novels not in your library that pass the filters; the 300 that fit your taste best (most read when unknown)
+function discPool(){
+  mineIdx = buildMine(); const sc = forYouScore();
+  const items = [...catBy.slug.values()].filter(it => !inLibrary(it) && (!disc.genre || it.genres.includes(disc.genre)) && it.latest >= disc.min);
+  mineIdx = null;
+  return items.sort((a, b) => sc(b) - sc(a) || a.rank - b.rank).slice(0, 300);
+}
+// random picks that do not repeat until the whole pool has been shown
+function discPick(pool, count){
+  let fresh = pool.filter(it => !discSeen.has(it.slug));
+  if (fresh.length < count){ discSeen.clear(); fresh = pool.slice(); }
+  const out = []; while (out.length < count && fresh.length){ const it = fresh.splice(Math.floor(Math.random() * fresh.length), 1)[0]; discSeen.add(it.slug); out.push(it); }
+  return out;
+}
+function discoverPage(){
+  if (!CAT){ toast("الفهرس لم يُحمَّل بعد"); return; }
+  const page = el("div", "page discover"); page.setAttribute("role", "dialog"); page.setAttribute("aria-modal", "true");
+  pushLayer(page); discShown = discPick(discPool(), 12); drawDiscover(page);
+}
+function drawDiscover(page){
+  const keep = page.scrollTop; page.innerHTML = ""; const w = el("div", "inner"); page.appendChild(w);
+  const top = el("div", "p-top"); top.append(btn("btn", "رجوع", back), el("h2", "p-title", "اكتشف")); w.appendChild(top);
+  const again = () => { discShown = discPick(discPool(), 12); drawDiscover(page); page.scrollTop = 0; };
+  const save_ = () => { try { localStorage.setItem("disc", JSON.stringify(disc)); } catch(e) {} discSeen.clear(); again(); };
+  const row = el("div", "disc-filters");
+  const g = document.createElement("select"); g.setAttribute("aria-label", "النوع");
+  [["", "حسب ذوقي"], ...CAT.genres.slice().sort().map(x => [x, x])].forEach(([v, t]) => { const o = el("option", "", t); o.value = v; g.appendChild(o); }); g.value = disc.genre;
+  g.onchange = () => { disc.genre = g.value; save_(); };
+  const m = document.createElement("select"); m.setAttribute("aria-label", "أقل عدد فصول");
+  [[0, "أي عدد فصول"], [100, "100 فصل فأكثر"], [300, "300 فصل فأكثر"], [500, "500 فصل فأكثر"], [1000, "1000 فصل فأكثر"]].forEach(([v, t]) => { const o = el("option", "", t); o.value = v; m.appendChild(o); }); m.value = disc.min;
+  m.onchange = () => { disc.min = +m.value; save_(); };
+  row.append(g, m); w.appendChild(row);
+  const acts = el("div", "acts");
+  acts.append(btn("btn primary", "🎲 اختر لي عشوائيًا", () => { const p = discPick(discPool(), 1); if (p[0]) catDetail(p[0]); else toast("لا روايات بهذه الشروط"); }), btn("btn", "غيّرها", again));
+  w.appendChild(acts);
+  w.appendChild(el("p", "small", "روايات ليست في مكتبتك، " + (disc.genre ? "من النوع الذي اخترته." : "من الأنواع التي تقرؤها أكثر.")));
+  if (!discShown.length){ w.appendChild(el("p", "sub", "لا روايات بهذه الشروط. خفّف عدد الفصول أو غيّر النوع.")); return; }
+  const list = el("div", "disc-list"); mineIdx = buildMine();
+  discShown.forEach(it => list.appendChild(catCard(it, () => drawDiscover(page)))); mineIdx = null; w.appendChild(list);
+  page.scrollTop = keep;
+}
+
 /* ---------- a catalog novel's own page: what the browse pages tell, no description ---------- */
 function catDetail(it){
   const page = el("div", "page"); page.setAttribute("role", "dialog"); page.setAttribute("aria-modal", "true");

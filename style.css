@@ -181,3 +181,8 @@ body[data-tab="cat"] #libControls,body[data-tab="lib"] #catControls,body[data-ta
 .zoom img{max-width:100%;max-height:100%;object-fit:contain;border-radius:10px}
 .ar-name{color:var(--accent)}
 .ar-line a{color:var(--accent);font-weight:600}
+.discover-btn{width:100%}
+.disc-filters{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.disc-filters select{border:1px solid var(--line);background:var(--surface);border-radius:10px;padding:8px;font-size:14px;color:var(--fg);min-width:0}
+.disc-list{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+@media (min-width:1000px){.page.discover .inner{max-width:1100px}.disc-list{grid-template-columns:repeat(2,minmax(0,1fr))}}
