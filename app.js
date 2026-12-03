@@ -360,7 +360,15 @@ function npChapter(u){
   return m && catBy.slug.has(m[1]) ? npUrl(m[1]) + (m[2] || "") : u;
 }
 const mainUrl = n => { const c = catFor(n); if (!c) return n.url || ""; return /^https?:\/\/(www\.)?novelping\./i.test(n.url || "") && linkId(n.url) === "novelping:" + c.slug ? n.url : npUrl(c.slug); };
-const readLink = n => n.lastChapterUrl ? npChapter(n.lastChapterUrl) : mainUrl(n);
+// where «أكمل» goes: the same chapter when the link is novelping's (or novelbin's), else the novel's
+// novelping page. Arabic translations are another text, so their links are left alone
+function chapterLink(n){
+  const u = n.lastChapterUrl; if (!u) return "";
+  const np = npChapter(u);
+  if (/^https?:\/\/(www\.)?(novelping|kolnovel)\./i.test(np) || !catFor(n)) return np;
+  return mainUrl(n);
+}
+const readLink = n => n.lastChapterUrl ? chapterLink(n) : mainUrl(n);
 // reading happens on another site the app cannot see, so remember what was opened and ask on return
 function readingLink(a, n){
   a.addEventListener("click", () => { try { localStorage.setItem("away", JSON.stringify({key: n.key, ch: Number(n.chapter) || 0, at: Date.now()})); } catch(e) {} });
@@ -423,7 +431,9 @@ async function handleLink({url = "", title = "", text = ""}){
   if (n && ch){ await applyChapter(n, ch, url); detail(n.key); return; }
   // a novel's own page: just open it here. A deeper link is a chapter whose number we could not read, so ask
   if (n && !isChapterLink(url)){ detail(n.key); return; }
-  linkSheet(url, ch, title || text, n);
+  const it = !n && catByLink(url);
+  if (it){ const mine = inLibrary(it); if (mine && !ch){ detail(mine.key); return; } if (!mine){ catDetail(it, {shared: {url, ch}}); return; } }
+  linkSheet(url, ch, title || text, n || (it && inLibrary(it)));
 }
 // when the link did not identify the novel or the chapter, ask once and remember the link for next time
 function linkSheet(url, ch, title, guess){
@@ -541,9 +551,10 @@ function drawDetail(){
   w.appendChild(progress(n));
   const a = el("div", "acts");
   a.append(btn("btn primary plus", "+1 فصل", () => bump(n, 1)), Object.assign(btn("btn minus", "−1", () => bump(n, -1), "تراجع فصل"), {dir: "ltr"}));
-  if (n.lastChapterUrl){ const l = el("a", "btn", "أكمل القراءة"); l.href = npChapter(n.lastChapterUrl); l.target = "_blank"; l.rel = "noopener"; a.appendChild(readingLink(l, n)); }
-  const home = mainUrl(n);
-  if (home){ const l = el("a", "btn", "صفحة الرواية"); l.href = home; l.target = "_blank"; l.rel = "noopener"; a.appendChild(l); }
+  const home = mainUrl(n); const cont = chapterLink(n);
+  if (cont && cont !== home){ const l = el("a", "btn", "أكمل القراءة"); l.href = cont; l.target = "_blank"; l.rel = "noopener"; a.appendChild(readingLink(l, n)); }
+  if (n.lastChapterUrl && cont !== npChapter(n.lastChapterUrl)){ const l = el("a", "btn", "آخر فصل في موقعه الأصلي"); l.href = n.lastChapterUrl; l.target = "_blank"; l.rel = "noopener"; a.appendChild(readingLink(l, n)); }
+  if (home){ const l = el("a", "btn", "صفحة الرواية"); l.href = home; l.target = "_blank"; l.rel = "noopener"; a.appendChild(readingLink(l, n)); }
   if (n.url && n.url !== home){ const l = el("a", "btn", "الرابط الأصلي"); l.href = n.url; l.target = "_blank"; l.rel = "noopener"; a.appendChild(readingLink(l, n)); }
   a.appendChild(btn("btn", "تحديث من رابط", () => pasteSheet(n)));
   w.appendChild(a);

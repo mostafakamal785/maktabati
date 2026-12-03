@@ -147,6 +147,11 @@ function catSection(n){
   const a = arFor(n); if (a){ const wrap = el("div"); wrap.append(box, arLine(a)); return wrap; }
   return box;
 }
+// the catalog novel a link names, by its slug (novelping, novelbin and freewebnovel share them)
+function catByLink(u){
+  const id = linkId(u); if (!id || !CAT) return null; const slug = id.split(":")[1];
+  return /^\d+$/.test(slug) ? null : catBy.slug.get(slug) || catBy.key.get(KEY(slug)) || null;
+}
 function catMatches(q, limit){
   const k = KEY(q); if (k.length < 2) return [];
   const hits = [];
@@ -251,12 +256,13 @@ function catCard(it, after){
   body.appendChild(a); c.append(cv, body); return c;
 }
 /* ---------- «اكتشف»: a handful of novels that suit your taste, and one picked at random ---------- */
-let disc = {genre: "", min: 0}, discSeen = new Set(), discShown = [];
+let disc = {genre: "", min: 0, state: "all"}, discSeen = new Set(), discShown = [];
 try { Object.assign(disc, JSON.parse(localStorage.getItem("disc") || "{}")); } catch(e) {}
 // novels not in your library that pass the filters; the 300 that fit your taste best (most read when unknown)
 function discPool(){
   mineIdx = buildMine(); const sc = forYouScore();
-  const items = [...catBy.slug.values()].filter(it => !inLibrary(it) && (!disc.genre || it.genres.includes(disc.genre)) && it.latest >= disc.min);
+  const hide = new Set(meta.discHide || []);
+  const items = [...catBy.slug.values()].filter(it => !inLibrary(it) && !hide.has(it.slug) && (!disc.genre || it.genres.includes(disc.genre)) && it.latest >= disc.min && (disc.state === "all" || (disc.state === "full") === it.full));
   mineIdx = null;
   return items.sort((a, b) => sc(b) - sc(a) || a.rank - b.rank).slice(0, 300);
 }
@@ -284,9 +290,12 @@ function drawDiscover(page){
   const m = document.createElement("select"); m.setAttribute("aria-label", "أقل عدد فصول");
   [[0, "أي عدد فصول"], [100, "100 فصل فأكثر"], [300, "300 فصل فأكثر"], [500, "500 فصل فأكثر"], [1000, "1000 فصل فأكثر"]].forEach(([v, t]) => { const o = el("option", "", t); o.value = v; m.appendChild(o); }); m.value = disc.min;
   m.onchange = () => { disc.min = +m.value; save_(); };
-  row.append(g, m); w.appendChild(row);
+  const s = document.createElement("select"); s.setAttribute("aria-label", "الحالة");
+  [["all", "كل الحالات"], ["ongoing", "مستمرة"], ["full", "مكتملة"]].forEach(([v, t]) => { const o = el("option", "", t); o.value = v; s.appendChild(o); }); s.value = disc.state;
+  s.onchange = () => { disc.state = s.value; save_(); };
+  row.append(g, m, s); w.appendChild(row);
   const acts = el("div", "acts");
-  acts.append(btn("btn primary", "🎲 اختر لي عشوائيًا", () => { const p = discPick(discPool(), 1); if (p[0]) catDetail(p[0]); else toast("لا روايات بهذه الشروط"); }), btn("btn", "غيّرها", again));
+  acts.append(btn("btn primary", "🎲 اختر لي عشوائيًا", () => { const p = discPick(discPool(), 1); if (p[0]) catDetail(p[0], {random: () => drawDiscover(page)}); else toast("لا روايات بهذه الشروط"); }), btn("btn", "غيّرها", again));
   w.appendChild(acts);
   w.appendChild(el("p", "small", "روايات ليست في مكتبتك، " + (disc.genre ? "من النوع الذي اخترته." : "من الأنواع التي تقرؤها أكثر.")));
   if (!discShown.length){ w.appendChild(el("p", "sub", "لا روايات بهذه الشروط. خفّف عدد الفصول أو غيّر النوع.")); return; }
@@ -296,8 +305,8 @@ function drawDiscover(page){
 }
 
 /* ---------- a catalog novel's own page: what the browse pages tell, no description ---------- */
-function catDetail(it){
-  const page = el("div", "page"); page.setAttribute("role", "dialog"); page.setAttribute("aria-modal", "true");
+function catDetail(it, opts){
+  const page = el("div", "page"); page.setAttribute("role", "dialog"); page.setAttribute("aria-modal", "true"); page.opts = opts || {};
   pushLayer(page); drawCatDetail(page, it);
 }
 function drawCatDetail(page, it){
@@ -317,7 +326,8 @@ function drawCatDetail(page, it){
   head.append(cv, ht); w.appendChild(head);
   const a = el("div", "acts"); const mine = inLibrary(it);
   if (mine) a.appendChild(btn("btn", "في مكتبتك ✓ افتحها", () => { back(); setTimeout(() => { setTab("lib"); detail(mine.key); }, 80); }));
-  else a.appendChild(btn("btn primary", "+ أضف إلى مكتبتي", () => addFromCatalog(it, () => drawCatDetail(page, it))));
+  else a.appendChild(btn("btn primary", "+ أضف إلى مكتبتي", () => addFromCatalog(it, () => { drawCatDetail(page, it); if (page.opts.random) page.opts.random(); }, page.opts.shared)));
+  const sh = page.opts.shared; if (sh && sh.ch && !mine) w.appendChild(el("p", "small", "الرابط الذي شاركته على الفصل " + sh.ch + "، ويُسجَّل عند الإضافة."));
   const l = el("a", "btn", "صفحتها في الموقع"); l.href = npUrl(it.slug); l.target = "_blank"; l.rel = "noopener";
   const g = el("a", "btn", "ابحث عنها في Google"); g.href = "https://www.google.com/search?q=" + encodeURIComponent(it.title + " novel"); g.target = "_blank"; g.rel = "noopener";
   a.append(l, g); w.appendChild(a);
@@ -326,8 +336,20 @@ function drawCatDetail(page, it){
     w.appendChild(descBlock(it.slug, box => box.appendChild(el("p", "small", "لا يوجد وصف لهذه الرواية بعد. تجده في «صفحتها في الموقع»."))));
     if (it.ar) w.appendChild(arLine(it.ar));
   }
+  if (page.opts.random) w.appendChild(randomActs(page, it));
 }
-function addFromCatalog(it, done){
+// under a randomly picked novel: another one, or never offer this one again
+function randomActs(page, it){
+  const next = () => { const p = discPick(discPool().filter(x => x.slug !== it.slug), 1); if (!p[0]){ toast("لا روايات أخرى بهذه الشروط"); return; } drawCatDetail(page, p[0]); page.scrollTop = 0; };
+  const redraw = () => { discShown = discShown.filter(x => !(meta.discHide || []).includes(x.slug)); page.opts.random(); };
+  const a = el("div", "acts");
+  a.append(btn("btn primary", "🎲 غيرها", next), btn("btn", "لا تقترحها ثانية", async () => {
+    await setMeta("discHide", [...new Set([...(meta.discHide || []), it.slug])]); redraw(); next();
+    toast("لن أقترحها ثانية", "تراجع", async () => { await setMeta("discHide", (meta.discHide || []).filter(s => s !== it.slug)); });
+  }));
+  return a;
+}
+function addFromCatalog(it, done, shared){
   const f = sheet(it.title); f.querySelector("h2").dir = "auto";
   f.appendChild(el("p", "section-title", "أضفها بحالة"));
   let lists = []; const sg = el("div", "status-grid");
@@ -335,7 +357,7 @@ function addFromCatalog(it, done){
     const now = Date.now(); const key = KEY(it.title);
     const n = {key, aliases: [], title: it.title, altTitle: "", url: npUrl(it.slug), chapter: 0, total: it.full ? it.latest : 0, status: k, rating: 0, note: "",
       shelves: lists, genres: it.genres, author: it.author, desc: "", source: "novelping", coverUrl: npCover(it.slug), links: ["novelping:" + it.slug], createdAt: now, updatedAt: now};
-    back(); await save(n); toast("أُضيفت إلى مكتبتك: " + it.title); if (tab === "cat") renderCatalog(); if (done) done();
+    back(); await save(n); if (shared && shared.ch) await applyChapter(n, shared.ch, shared.url); else toast("أُضيفت إلى مكتبتك: " + it.title); if (tab === "cat") renderCatalog(); if (done) done();
   })));
   f.appendChild(sg);
   if (allShelves().length){
