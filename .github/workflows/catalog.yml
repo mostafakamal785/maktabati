@@ -19,9 +19,10 @@ jobs:
       - run: python catalog/build.py
       # Arabic names and descriptions from ملوك الروايات; a failure there must not lose the main catalog
       - run: python catalog/arabic.py || echo "arabic.json kept as it was"
+      - run: python catalog/classify.py
       - name: Commit if it changed
         run: |
           git config user.name "catalog-bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add catalog/catalog.json catalog/arabic.json
+          git add catalog/catalog.json catalog/arabic.json catalog/class.json
           git diff --cached --quiet || { git commit -m "تحديث الفهرس الأسبوعي" && git pull --rebase && git push; }

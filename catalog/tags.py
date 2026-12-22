@@ -16,6 +16,8 @@ TAGS = [
     "world-hopping", "sect-development", "territory-management",
 ]
 MAX_PAGES = 150
+# these two decide the male / female lead shelves, so they are read to their last page
+TO_THE_END = {"male-protagonist", "female-protagonist"}
 BASE = "https://novelping.com"
 UA = "maktabati-tags/1.0 (personal reading-list app; weekly)"
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tags.json")
@@ -98,7 +100,7 @@ def main():
         if tag not in selected: continue
         if time.monotonic() >= deadline: break
         found, complete = set(), False
-        for p in range(1, args.max_pages + 1):
+        for p in range(1, (max(args.max_pages, 1000) if tag in TO_THE_END else args.max_pages) + 1):
             page = get("/tag/%s?page=%d" % (tag, p), deadline)
             if page is None: break
             rows = parse(page)

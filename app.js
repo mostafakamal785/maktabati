@@ -13,7 +13,7 @@ const OTHER_SCRIPT = /[^\p{Script=Latin}\p{Script=Arabic}\P{L}]/u;
 const KEY = s => { s = (s||"").toLowerCase(); return OTHER_SCRIPT.test(s) ? s.replace(/[^\p{L}\p{N}]/gu,"") : s.replace(/[^a-z0-9؀-ۿ]/g,"") || s.trim(); };
 
 let db, all = [], coverUrls = new Map(), detailKey = null, meta = {};
-let view = {q:"", status:"all", shelves:[], genres:[], sort:"recent"};
+let view = {q:"", status:"all", shelves:[], genres:[], cats:[], sort:"recent"};
 try { Object.assign(view, JSON.parse(localStorage.getItem("view")||"{}"), {q:""}); } catch(e) {}
 
 /* ---------- storage ---------- */
@@ -216,6 +216,7 @@ function filtered(skipStatus){
   return lib().filter(n => {
     if (!skipStatus && view.status !== "all" && n.status !== view.status) return false;
     if (view.shelves.length && !view.shelves.every(s => (n.shelves||[]).includes(s))) return false;
+    if (view.cats.length && !view.cats.includes(classOfNovel(n).cat || "x")) return false;
     if (view.genres.length && !view.genres.some(g => (n.genres||[]).includes(g))) return false;
     if (q){ const hay = [n.title, n.altTitle, n.titleAr, n.desc, n.descAr, n.author, n.note, (n.genres||[]).join(" "), (n.shelves||[]).join(" ")].join(" ").toLowerCase(); if (!hay.includes(q)) return false; }
     return true;
@@ -248,10 +249,11 @@ function render(){
     const b = btn("chip list", s + " " + lib().filter(n => (n.shelves||[]).includes(s)).length, () => { view.shelves = on && view.shelves.length === 1 ? [] : [s]; saveView(); render(); });
     b.setAttribute("aria-pressed", on); lc.appendChild(b); });
   lc.appendChild(btn("chip list add", "+ قائمة", () => newShelfSheet(null)));
-  const nf = view.genres.length;
-  $("#filterBtn").textContent = nf ? "الأنواع (" + nf + ")" : "الأنواع"; $("#filterBtn").classList.toggle("on", !!nf);
+  const nf = view.genres.length + view.cats.length;
+  $("#filterBtn").textContent = nf ? "التصنيف (" + nf + ")" : "التصنيف"; $("#filterBtn").classList.toggle("on", !!nf);
   $("#sort").value = view.sort;
   const af = $("#activeFilters"); af.innerHTML = ""; af.hidden = !nf;
+  view.cats.forEach(c => af.appendChild(btn("af", SHELF[c] + " ✕", () => { view.cats = view.cats.filter(x => x !== c); saveView(); render(); })));
   view.genres.forEach(g => af.appendChild(btn("af", g + " ✕", () => { view.genres = view.genres.filter(x => x !== g); saveView(); render(); })));
   document.body.classList.toggle("selecting", !!sel);
   if (sel) updateSelBar();
@@ -265,7 +267,7 @@ function render(){
   } else {
     const shown = (view.status === "all" ? base : base.filter(n => n.status === view.status)).sort(SORTS[view.sort] || SORTS.recent);
     if (!shown.length){ const e = el("div", "empty"); e.append(el("b", "", "لا نتائج"), el("span", "", "غيّر البحث أو الحالة أو القائمة.")); list.appendChild(e); }
-    if (!view.q && view.status === "all" && !view.shelves.length && !view.genres.length && !sel) list.append(noticesStrip(), recentStrip(), queueStrip());
+    if (!view.q && view.status === "all" && !view.shelves.length && !view.genres.length && !view.cats.length && !sel) list.append(noticesStrip(), recentStrip(), queueStrip());
     const frag = document.createDocumentFragment(); shown.forEach(n => frag.appendChild(card(n))); list.appendChild(frag);
   }
   if (detailKey) drawDetail();
@@ -361,21 +363,6 @@ function chapterNum(...parts){
     if (m) return +m[1];
   }
   return 0;
-}
-// novelping is the main link wherever the novel is known there. Nothing saved is rewritten: the
-// old link stays on the novel as a fallback. novelbin shares the slugs, so its chapter links carry over.
-function npChapter(u){
-  const m = String(u || "").match(/^https?:\/\/(?:www\.)?novelbin\.[a-z]+\/(?:b|book)\/([^\/?#]+)(\/[^?#]*)?/i);
-  return m && catBy.slug.has(m[1]) ? npUrl(m[1]) + (m[2] || "") : u;
-}
-const mainUrl = n => { const c = catFor(n); if (!c) return n.url || ""; return /^https?:\/\/(www\.)?novelping\./i.test(n.url || "") && linkId(n.url) === "novelping:" + c.slug ? n.url : npUrl(c.slug); };
-// where «أكمل» goes: the same chapter when the link is novelping's (or novelbin's), else the novel's
-// novelping page. Arabic translations are another text, so their links are left alone
-function chapterLink(n){
-  const u = n.lastChapterUrl; if (!u) return "";
-  const np = npChapter(u);
-  if (/^https?:\/\/(www\.)?(novelping|kolnovel)\./i.test(np) || !catFor(n)) return np;
-  return mainUrl(n);
 }
 const passed = n => { const c = n.lastChapterUrl ? chapterNum(n.lastChapterUrl) : 0; return c && c < n.chapter; };
 const readLink = n => n.lastChapterUrl && !(passed(n) && mainUrl(n)) ? chapterLink(n) : mainUrl(n);
@@ -563,11 +550,12 @@ function drawDetail(){
   w.appendChild(progress(n));
   const a = el("div", "acts");
   a.append(btn("btn primary plus", "+1 فصل", () => bump(n, 1)), Object.assign(btn("btn minus", "−1", () => bump(n, -1), "تراجع فصل"), {dir: "ltr"}));
-  const home = mainUrl(n); const cont = chapterLink(n);
-  if (cont && cont !== home){ const l = el("a", "btn", "أكمل القراءة"); l.href = cont; l.target = "_blank"; l.rel = "noopener"; a.appendChild(readingLink(l, n)); }
-  if (n.lastChapterUrl && cont !== npChapter(n.lastChapterUrl)){ const l = el("a", "btn", "آخر فصل في موقعه الأصلي"); l.href = n.lastChapterUrl; l.target = "_blank"; l.rel = "noopener"; a.appendChild(readingLink(l, n)); }
-  if (home){ const l = el("a", "btn", "صفحة الرواية"); l.href = home; l.target = "_blank"; l.rel = "noopener"; a.appendChild(readingLink(l, n)); }
-  if (n.url && n.url !== home){ const l = el("a", "btn", "الرابط الأصلي"); l.href = n.url; l.target = "_blank"; l.rel = "noopener"; a.appendChild(readingLink(l, n)); }
+  const cont = chapterLink(n), sites = sitesOf(n);
+  const link = (text, url) => { const l = el("a", "btn", text); l.href = url; l.target = "_blank"; l.rel = "noopener"; a.appendChild(readingLink(l, n)); };
+  if (cont && !passed(n) && !sites.some(s => s.url === cont)) link("أكمل القراءة", cont);
+  sites.forEach(s => link(s.label, s.url));
+  if (!sites.length) link("ابحث عنها في novelbin", searchUrl(n.title));
+  if (onSite(n.lastChapterUrl, "novelping") && cont !== n.lastChapterUrl && !passed(n)) link("الفصل الأخير في novelping", n.lastChapterUrl);
   a.appendChild(btn("btn", "تحديث من رابط", () => pasteSheet(n)));
   w.appendChild(a);
   if (n.status !== "done" && n.status !== "dropped"){ const qa = el("div", "acts"); qa.append(...queueButtons(n)); w.appendChild(qa); }
@@ -714,11 +702,17 @@ function filterSheet(){
       const b = btn("opt", ""); b.append(el("span", "", s), el("span", "", c)); b.setAttribute("aria-pressed", on);
       b.onclick = () => { view.shelves = on ? view.shelves.filter(x => x !== s) : [...view.shelves, s]; saveView(); render(); paint(); }; sh.appendChild(b); });
     add(sh);
+    if (CLASS){
+      add(el("p", "section-title", "الفئة"));
+      const cg = el("div", "grid-opts"), count = {}; lib().forEach(n => { const c = classOfNovel(n).cat || "x"; count[c] = (count[c] || 0) + 1; });
+      SHELVES.filter(([c]) => count[c]).forEach(([c, t]) => { const on = view.cats.includes(c); const b = btn("shelf-toggle", t + " " + count[c], () => { view.cats = on ? view.cats.filter(x => x !== c) : [...view.cats, c]; saveView(); render(); paint(); }); b.setAttribute("aria-pressed", on); cg.appendChild(b); });
+      add(cg);
+    }
     add(el("p", "section-title", "النوع"));
     const gr = el("div", "grid-opts");
     allGenres().forEach(([g, c]) => { const on = view.genres.includes(g); const b = btn("shelf-toggle", g + " " + c, () => { view.genres = on ? view.genres.filter(x => x !== g) : [...view.genres, g]; saveView(); render(); paint(); }); b.setAttribute("aria-pressed", on); gr.appendChild(b); });
     add(gr);
-    const acts = el("div", "acts"); acts.append(btn("btn primary", "عرض النتائج", back), btn("btn", "مسح الاختيار", () => { view.shelves = []; view.genres = []; saveView(); render(); paint(); }));
+    const acts = el("div", "acts"); acts.append(btn("btn primary", "عرض النتائج", back), btn("btn", "مسح الاختيار", () => { view.shelves = []; view.genres = []; view.cats = []; saveView(); render(); paint(); }));
     add(acts);
   };
   paint();

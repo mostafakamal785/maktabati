@@ -3,8 +3,9 @@
    tags.json and trending.json are built by GitHub Actions; the tab works without them. */
 
 let TAGS = null, TREND = null, trendBy = new Map();
-const FILTER_KEYS = ["genres","notGenres","anyGenre","tags","notTags","state","min","max","arOnly","sort"];
+const FILTER_KEYS = ["genres","notGenres","anyGenre","tags","notTags","state","min","max","arOnly","sort","cat","lead","origin","minRate"];
 ["notGenres","tags","notTags"].forEach(k => { if (!Array.isArray(cview[k])) cview[k] = []; });
+["cat","lead","origin"].forEach(k => { if (typeof cview[k] !== "string") cview[k] = ""; }); cview.minRate = +cview.minRate || 0;
 cview.min = +cview.min || 0; cview.max = +cview.max || 0;
 
 async function loadExtra(name){
@@ -18,12 +19,14 @@ let extraLoaded = 0;
 async function loadExtras(){
   if (!TAGS && meta.tags) TAGS = meta.tags;
   if (!TREND && meta.trending) setTrend(meta.trending);
+  if (!CLASS && meta.class) CLASS = meta.class;
   if (Date.now() - extraLoaded < 600000) return false;
   extraLoaded = Date.now();
-  const [tags, trend] = await Promise.all([loadExtra("tags"), loadExtra("trending")]);
+  const [tags, trend, cls] = await Promise.all([loadExtra("tags"), loadExtra("trending"), loadExtra("class")]);
+  if (cls) CLASS = cls;
   if (tags) TAGS = tags;
   if (trend) setTrend(trend);
-  return !!(tags || trend);
+  return !!(tags || trend || cls);
 }
 function setTrend(d){ TREND = d; trendBy = new Map(); }
 // catalog slug -> the sites it is hot on, and its best place in any of them
@@ -41,6 +44,7 @@ const tagName = slug => slug.split("-").map(w => w.charAt(0).toUpperCase() + w.s
 const tagsOf = slug => TAGS ? (TAGS.items[slug] || []).map(i => TAGS.tags[i]) : [];
 
 function passes(it, q){
+  if (!onShelf(it, q)) return false;
   const g = it.genres;
   if (cview.genres.length && !(cview.anyGenre ? cview.genres.some(x => g.includes(x)) : cview.genres.every(x => g.includes(x)))) return false;
   if (cview.notGenres.some(x => g.includes(x))) return false;
@@ -65,31 +69,34 @@ function triChip(label, value, inKey, outKey, after){
   });
   b.setAttribute("aria-pressed", inc); return b;
 }
-function activeCount(){ return cview.genres.length + cview.notGenres.length + cview.tags.length + cview.notTags.length + (cview.state !== "all") + !!cview.min + !!cview.max + !!cview.arOnly; }
-function clearFilters(){ Object.assign(cview, {genres: [], notGenres: [], anyGenre: false, tags: [], notTags: [], state: "all", min: 0, max: 0, arOnly: false}); }
+function activeCount(){ return cview.genres.length + cview.notGenres.length + cview.tags.length + cview.notTags.length + (cview.state !== "all") + !!cview.min + !!cview.max + !!cview.arOnly + !!cview.origin + !!cview.minRate; }
+function clearFilters(){ Object.assign(cview, {genres: [], notGenres: [], anyGenre: false, tags: [], notTags: [], state: "all", min: 0, max: 0, arOnly: false, cat: "", lead: "", origin: "", minRate: 0}); }
 
 function catFilterSheet(){
   const f = sheet("فلترة الفهرس"); const body = el("div", "f-body"); f.appendChild(body);
-  let find_ = "";
+  let genresOpen = cview.genres.length + cview.notGenres.length > 0;
   const paint = () => {
     body.innerHTML = "";
-    const select = (label, key, options) => { const s = document.createElement("select"); options.forEach(([v, t]) => { const o = el("option", "", t); o.value = v; s.appendChild(o); }); s.value = cview[key]; s.onchange = () => { cview[key] = key === "state" ? s.value : +s.value; reshow(); paint(); }; const l = el("label", "f", label); l.appendChild(s); return l; };
+    const select = (label, key, options) => { const s = document.createElement("select"); options.forEach(([v, t]) => { const o = el("option", "", t); o.value = v; s.appendChild(o); }); s.value = cview[key]; s.onchange = () => { cview[key] = key === "state" || key === "origin" ? s.value : +s.value; reshow(); paint(); }; const l = el("label", "f", label); l.appendChild(s); return l; };
     const sizes = [0, 50, 100, 300, 500, 1000, 2000];
     const two = el("div", "two"); two.append(select("أقل عدد فصول", "min", sizes.map(v => [v, v || "بلا حد"])), select("أكثر عدد فصول", "max", sizes.map(v => [v, v || "بلا حد"]))); body.appendChild(two);
     body.appendChild(select("الحالة", "state", [["all", "كل الحالات"], ["ongoing", "مستمرة"], ["full", "مكتملة"]]));
+    if (CLASS){ const t2 = el("div", "two"); t2.append(select("الأصل", "origin", [["", "الكل"], ["t", "مترجمة"], ["c", "صينية"], ["k", "كورية"], ["j", "يابانية"], ["e", "مكتوبة بالإنجليزية"]]), select("أقل تقييم", "minRate", [[0, "بلا حد"], [3.5, "3.5"], [4, "4"], [4.3, "4.3"], [4.6, "4.6"]])); body.appendChild(t2); }
     const toggle = (label, key) => { const b = btn("shelf-toggle", label, () => { cview[key] = !cview[key]; reshow(); paint(); }); b.setAttribute("aria-pressed", !!cview[key]); return b; };
     const tg = el("div", "grid-opts"); tg.append(toggle("المترجمة للعربية فقط", "arOnly"), toggle("أيّ نوع من المختارة يكفي", "anyGenre")); body.appendChild(tg);
     body.appendChild(el("p", "small", "في الأنواع والوسوم: ضغطة للاشتراط، وثانية للاستبعاد، وثالثة للإلغاء."));
-    body.appendChild(el("p", "section-title", "الأنواع"));
-    const gr = el("div", "chips wrap-chips"); CAT.genres.slice().sort().forEach(g => gr.appendChild(triChip(g, g, "genres", "notGenres", paint))); body.appendChild(gr);
-    body.appendChild(el("p", "section-title", "الوسوم"));
     if (!TAGS) body.appendChild(el("p", "small", "لم تُجمع الوسوم بعد. تظهر هنا بعد أول تشغيل لجمعها."));
     else {
-      const q = document.createElement("input"); q.type = "search"; q.placeholder = "ابحث في الوسوم (مثل system)"; q.dir = "ltr"; q.value = find_; body.appendChild(q);
-      const box = el("div", "chips wrap-chips"); body.appendChild(box);
-      const draw = () => { box.innerHTML = ""; TAGS.tags.slice().sort().filter(t => !find_ || t.includes(find_)).forEach(t => box.appendChild(triChip(tagName(t), t, "tags", "notTags", paint))); };
-      q.oninput = () => { find_ = q.value.trim().toLowerCase().replace(/\s+/g, "-"); draw(); }; draw();
+      const have = new Set(Object.values(TAGS.items).flat().map(i => TAGS.tags[i])), listed = new Set(TAG_GROUPS.flatMap(g => g[1]));
+      [...TAG_GROUPS, ["وسوم أخرى", TAGS.tags.filter(t => !listed.has(t))]].forEach(([name, list]) => {
+        const some = list.filter(t => have.has(t)); if (!some.length) return;
+        body.appendChild(el("p", "section-title", name)); const box = el("div", "chips wrap-chips");
+        some.forEach(t => box.appendChild(triChip(tagLabel(t), t, "tags", "notTags", paint))); body.appendChild(box);
+      });
     }
+    // the site's own genre names, for a finer cut than the shelves
+    const more = el("details", "alt"); more.open = genresOpen; more.ontoggle = () => genresOpen = more.open; more.appendChild(el("summary", "", "كل الأنواع كما يسميها الموقع"));
+    const gr = el("div", "chips wrap-chips"); CAT.genres.slice().sort().forEach(g => gr.appendChild(triChip(g, g, "genres", "notGenres", paint))); more.appendChild(gr); body.appendChild(more);
     // saved filters
     body.appendChild(el("p", "section-title", "فلاتري المحفوظة"));
     const list = el("div", "list-opt");
@@ -127,11 +134,12 @@ function renderCatalog(){
   const mode = ["trending","rising"].includes(cview.sort) ? cview.sort : "all";
   [["all", "الكل"], ["trending", "رائج الآن"], ["rising", "صاعدة"]].forEach(([v, t]) => { const b = btn("", t, () => { cview.sort = v === "all" ? "rank" : v; reshow(); }); b.setAttribute("aria-pressed", mode === v); modes.appendChild(b); });
   box.appendChild(modes);
+  box.appendChild(shelfBar());
   // what is filtered right now, removable in one tap
   const n = activeCount();
   const chips = el("div", "chips");
   chips.appendChild(btn("chip list" + (n ? " on" : ""), n ? "الفلترة (" + n + ")" : "الفلترة", catFilterSheet));
-  [["genres","notGenres", x => x], ["notGenres","genres", x => x], ["tags","notTags", tagName], ["notTags","tags", tagName]].forEach(([k, other, label]) => cview[k].forEach(v => {
+  [["genres","notGenres", x => x], ["notGenres","genres", x => x], ["tags","notTags", tagLabel], ["notTags","tags", tagLabel]].forEach(([k, other, label]) => cview[k].forEach(v => {
     const exc = k.startsWith("not");
     chips.appendChild(btn("chip list" + (exc ? " exclude" : ""), (exc ? "بدون " : "") + label(v) + " ✕", () => { cview[k] = cview[k].filter(x => x !== v); reshow(); }));
   }));
@@ -141,7 +149,7 @@ function renderCatalog(){
   const hm = btn("pill" + (cview.hideMine ? " on" : ""), cview.hideMine ? "إخفاء ما في مكتبتي ✓" : "إخفاء ما في مكتبتي", () => { cview.hideMine = !cview.hideMine; reshow(); });
   row.appendChild(hm);
   if (mode === "all"){
-    const so = document.createElement("select"); [["rank", "الأكثر قراءة"], ["forYou", "مقترحة لك"], ["chapters", "الأكثر فصولًا"], ["name", "الاسم"]].forEach(([v, t]) => { const o = el("option", "", t); o.value = v; so.appendChild(o); }); so.value = cview.sort;
+    const so = document.createElement("select"); [["rank", "الأكثر قراءة"], ["rating", "الأعلى تقييمًا"], ["forYou", "مقترحة لك"], ["chapters", "الأكثر فصولًا"], ["name", "الاسم"]].forEach(([v, t]) => { const o = el("option", "", t); o.value = v; so.appendChild(o); }); so.value = cview.sort;
     so.onchange = () => { cview.sort = so.value; reshow(); };
     const l = el("label", "sort"); l.appendChild(so); row.appendChild(l);
   }
@@ -153,7 +161,7 @@ function renderCatalog(){
   let items = CAT.items.map(r => catBy.slug.get(r[0])).filter(it => !hidden.has(it.slug) && passes(it, q));
   if (cview.hideMine) items = items.filter(it => !inLibrary(it));
   const trend = trendIndex();
-  let note = "الفهرس من novelping.com · آخر تحديث " + CAT.updatedAt.slice(0, 10);
+  let note = (CLASS && !cview.cat && !q && mode === "all" ? "الفانفيك في فئته وحده · " : "") + "الفهرس من novelping.com · آخر تحديث " + CAT.updatedAt.slice(0, 10);
   if (mode === "trending"){
     items = items.filter(it => trend.has(it.slug)).sort((a, b) => trend.get(b.slug).sites.length - trend.get(a.slug).sites.length || trend.get(a.slug).pos - trend.get(b.slug).pos);
     note = TREND ? "الرائج في " + Object.keys(TREND.sources).join(" و") + " · " + TREND.updatedAt.slice(0, 10) : "لم تُجمع قوائم الرائج بعد.";
@@ -163,6 +171,7 @@ function renderCatalog(){
     note = CAT.rising ? "أكثر ما تقدّم في ترتيب القراءة منذ التحديث السابق." : "تظهر بعد تحديثين للفهرس.";
   }
   else if (cview.sort === "forYou"){ const sc = forYouScore(); items = items.filter(it => sc(it) > 0).sort((a, b) => sc(b) - sc(a)); }
+  else if (cview.sort === "rating"){ const r = new Map(items.map(it => [it, fairRating(classOf(it.slug))])); items = items.filter(it => r.get(it)).sort((a, b) => r.get(b) - r.get(a)); }
   else if (cview.sort === "chapters") items.sort((a, b) => b.latest - a.latest);
   else if (cview.sort === "name") items.sort((a, b) => a.title.localeCompare(b.title));
   list.appendChild(el("p", "small cat-meta", items.length.toLocaleString("ar") + " رواية · " + note));
@@ -193,7 +202,7 @@ function similarTo(base, count = 8){
   if (!CAT) return [];
   const w = weighing(), genres = new Set(base.genres || []), tags = new Set(base.slug ? tagsOf(base.slug) : []);
   const author = KEY(base.author || ""), hidden = new Set(meta.discHide || []);
-  const out = [];
+  const out = [], mine = classOf(base.slug);
   catBy.slug.forEach(it => {
     if (it.slug === base.slug || hidden.has(it.slug) || (base.key && it.key === base.key)) return;
     let s = 0, shared = 0;
@@ -204,6 +213,9 @@ function similarTo(base, count = 8){
     if (!s && !st && !sameAuthor) return;
     // divide by the size of its lists so a novel tagged with everything does not win
     s = (s + 1.5 * st) / Math.sqrt(it.genres.length + (tags.size ? tagsOf(it.slug).length : 0) + 1);
+    const c = classOf(it.slug);
+    if (mine.cat && mine.cat !== "x") s *= c.cat === mine.cat ? 1.5 : 0.8;
+    if (mine.lead !== "u" && c.lead !== "u" && c.lead !== mine.lead) s *= 0.5;
     out.push([it, (s + (sameAuthor ? 6 : 0)) / (1 + it.rank / 20000)]);
   });
   return out.sort((a, b) => b[1] - a[1] || a[0].rank - b[0].rank).slice(0, count).map(x => x[0]);

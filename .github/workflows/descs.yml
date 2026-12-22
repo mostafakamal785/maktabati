@@ -20,10 +20,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: python catalog/descs.py 320
+      - run: python catalog/descs.py 100
+      # genres, original language and rating from the same site, then the shelves they lead to
+      - run: python catalog/details.py 220
+      - run: python catalog/classify.py
       - name: Commit if it changed
         run: |
           git config user.name "catalog-bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add catalog/desc
+          git add catalog/desc catalog/details.json catalog/class.json
           git diff --cached --quiet || { git commit -m "أوصاف الروايات" && git pull --rebase && git push; }

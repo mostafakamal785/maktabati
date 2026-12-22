@@ -217,3 +217,10 @@ body[data-tab="cat"] #libControls,body[data-tab="lib"] #catControls,body[data-ta
 .alt summary{cursor:pointer;color:var(--muted);font-size:14px;margin-bottom:8px}
 .hot{color:var(--accent)}
 .r-extra .btn{min-height:36px;font-size:13px}
+
+/* catalog shelves */
+.shelf-bar{display:flex;flex-direction:column;gap:8px}
+.shelf-bar:empty{display:none}
+.shelf-bar .seg{align-self:stretch}
+.shelf-bar .seg button{flex:1}
+.shelf-line{color:var(--fg)}

@@ -103,7 +103,7 @@ function healthSheet(){
   const line = (a, b) => { const r = el("div", "opt"); r.append(el("span", "", a), el("span", "", b)); box.appendChild(r); };
   const box = el("div", "list-opt"); f.appendChild(box);
   const day = d => d ? String(d).slice(0, 10) : "لم يصل بعد";
-  line("الفهرس", day(CAT && CAT.updatedAt)); line("الرائج", day(TREND && TREND.updatedAt)); line("الوسوم", day(TAGS && TAGS.updatedAt));
+  line("الفهرس", day(CAT && CAT.updatedAt)); line("الرائج", day(TREND && TREND.updatedAt)); line("الوسوم", day(TAGS && TAGS.updatedAt)); line("التصنيف", day(CLASS && CLASS.updatedAt));
   line("آخر نسخة احتياطية", meta.lastExport ? ago(meta.lastExport) : "لا توجد");
   line("آخر استيراد", meta.lastImport ? ago(meta.lastImport) : "لا يوجد");
   line("الحماية من المسح التلقائي", meta.persisted ? "مفعّلة" : "غير مفعّلة");
@@ -133,6 +133,7 @@ function menuExtras(box){
   box.append(btn("btn", "السجل", () => { back(); setTimeout(() => historySheet(), 50); }),
     btn("btn", "ذكّرني برواية", () => { back(); setTimeout(forgotten, 80); }),
     btn("btn", "حالة التطبيق", () => { back(); setTimeout(healthSheet, 50); }));
+  box.appendChild(siteSelect());
   if (meta.undoImport) box.appendChild(btn("btn", "تراجع عن آخر استيراد", async () => { back(); if (await ask("يرجع ما غيّره آخر استيراد إلى ما كان قبله. متابعة؟")) await undoImport(); }));
 }
 
@@ -160,7 +161,7 @@ function detailExtras(w, n){
   // when the reading site is down or gone
   const d = el("details", "alt"); d.appendChild(el("summary", "", "الرابط لا يفتح؟"));
   const acts = el("div", "acts");
-  [["freewebnovel", "site:freewebnovel.com "], ["novelfull", "site:novelfull.com "], ["أي موقع", ""]].forEach(([label, site]) => {
+  [["novelbin", "site:novelbin.com "], ["freewebnovel", "site:freewebnovel.com "], ["أي موقع", ""]].forEach(([label, site]) => {
     const a = el("a", "btn", "ابحث في " + label); a.target = "_blank"; a.rel = "noopener"; a.href = "https://www.google.com/search?q=" + encodeURIComponent(site + '"' + n.title + '" novel'); acts.appendChild(a); });
   d.appendChild(acts); box.appendChild(d);
   w.appendChild(box);
