@@ -224,3 +224,5 @@ body[data-tab="cat"] #libControls,body[data-tab="lib"] #catControls,body[data-ta
 .shelf-bar .seg{align-self:stretch}
 .shelf-bar .seg button{flex:1}
 .shelf-line{color:var(--fg)}
+.ar-link{color:var(--accent)}
+.cat-card .acts .btn{white-space:nowrap}

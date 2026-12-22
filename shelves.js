@@ -1,38 +1,64 @@
 "use strict";
 /* Where to read a novel, and which shelf it sits on.
-   Reading: an open Arabic translation first (while it is ahead of you), then novelbin. webnovel locks its
-   chapters, so it is never offered as a place to read.
+   Reading: novelping, the site that used to be novelbin.com (closed in 2026, then novelarrow, then novelping),
+   with the open Arabic translation beside it while it is ahead of you. webnovel locks its chapters, so it is
+   never offered as a place to read.
    Shelves: catalog/class.json gives each novel one main category, a lead and an origin (see classify.py). */
 
 /* ---------- reading sites ---------- */
-const binUrl = slug => "https://novelbin.com/b/" + slug;
 const onSite = (u, name) => { try { return new RegExp("(^|\\.)" + name + "\\.[a-z]+$", "i").test(new URL(u).hostname); } catch(e){ return false; } };
-const SITE_NAMES = {kol: "ملوك الروايات (عربي)", bin: "novelbin", ping: "novelping"};
+const CLOSED = ["novelbin", "novelarrow", "webnovel"]; // gone, or locked
+// the site renames itself now and then: meta.siteTpl holds its new address, learnt from one pasted link
+const SITE_TPL = "https://novelping.com/book/{slug}";
+const siteTpl = () => meta.siteTpl || SITE_TPL;
+const siteName = () => new URL(siteTpl()).hostname.replace(/^www\./, "").split(".")[0];
+const npUrl = slug => siteTpl().replace("{slug}", slug);
+// a novel the catalog does not know is not on the site, so look for it everywhere
+const searchUrl = title => "https://www.google.com/search?q=" + encodeURIComponent(title.replace(/\([^)]*\)/g, "").trim() + " novel read online");
 // base: {slug, ar (its row in arabic.json), chapter, urls (links saved on the novel)}
 function readSites(base){
-  const out = [], urls = (base.urls || []).filter(isHttp);
+  const out = [], urls = (base.urls || []).filter(u => isHttp(u) && !isChapterLink(u) && !CLOSED.some(s => onSite(u, s)));
+  if (base.slug) out.push({site: "main", label: siteName(), url: npUrl(base.slug)});
   if (base.ar && base.ar[5] > (base.chapter || 0)) out.push({site: "kol", label: "بالعربية حتى الفصل " + base.ar[5], url: kolUrl(base.ar[0])});
-  const bin = urls.find(u => onSite(u, "novelbin") && !isChapterLink(u));
-  if (bin || base.slug) out.push({site: "bin", label: "novelbin", url: bin || binUrl(base.slug)});
-  if (base.slug) out.push({site: "ping", label: "novelping", url: npUrl(base.slug)});
-  // any other site you saved yourself, except the ones already listed and webnovel
-  urls.forEach(u => { if (!isChapterLink(u) && !["novelbin","novelping","webnovel"].some(s => onSite(u, s)) && !out.some(s => s.url === u)) out.push({site: "own", label: new URL(u).hostname.replace(/^www\./, ""), url: u}); });
-  const pick = out.findIndex(s => s.site === meta.readSite); if (pick > 0) out.unshift(out.splice(pick, 1)[0]);
+  // a site you saved yourself; a novelping link counts only when the catalog does not know the novel
+  urls.forEach(u => { if (!(base.slug && onSite(u, "novelping")) && !out.some(s => s.url === u)) out.push({site: "own", label: new URL(u).hostname.replace(/^www\./, ""), url: u}); });
+  if (meta.readSite === "kol"){ const i = out.findIndex(s => s.site === "kol"); if (i > 0) out.unshift(out.splice(i, 1)[0]); }
   return out;
 }
 const sitesOf = n => { const c = catFor(n); return readSites({slug: c && c.slug, ar: arFor(n), chapter: Number(n.chapter) || 0, urls: [n.url]}); };
-const searchUrl = title => "https://www.google.com/search?q=" + encodeURIComponent('site:novelbin.com "' + title + '"');
-const mainUrl = n => { const s = sitesOf(n)[0]; return s ? s.url : n.title ? searchUrl(n.title) : ""; };
-// where «أكمل» goes: the chapter you last opened, unless it is on a site you do not read on
+// the main site's page, else a link you saved, else a web search; never the Arabic one unless you chose it
+const mainUrl = n => { const s = sitesOf(n), m = meta.readSite === "kol" ? s[0] : s.find(x => x.site !== "kol"); return m ? m.url : searchUrl(n.title); };
+// where «أكمل» goes: the exact chapter you last opened, unless its site is gone
 function chapterLink(n){
   const u = n.lastChapterUrl; if (!u) return "";
-  return onSite(u, "webnovel") || (onSite(u, "novelping") && meta.readSite !== "ping") ? mainUrl(n) : u;
+  const moved = onSite(u, "novelping") && siteName() !== "novelping";
+  return moved || !isChapterLink(u) || CLOSED.some(s => onSite(u, s)) ? mainUrl(n) : u;
 }
 function siteSelect(){
-  const s = document.createElement("select");
-  [["", "العربي ثم novelbin"], ["bin", SITE_NAMES.bin], ["ping", SITE_NAMES.ping]].forEach(([v, t]) => { const o = el("option", "", t); o.value = v; s.appendChild(o); });
-  s.value = meta.readSite || ""; s.onchange = async () => { await setMeta("readSite", s.value); render(); toast("تغيّر موقع القراءة"); };
-  const l = el("label", "sort"); l.append(el("span", "", "موقع القراءة"), s); return l;
+  const box = el("div", "acts"), s = document.createElement("select");
+  [["", siteName()], ["kol", "العربي أولًا حين يوجد"]].forEach(([v, t]) => { const o = el("option", "", t); o.value = v; s.appendChild(o); });
+  s.value = meta.readSite === "kol" ? "kol" : ""; s.onchange = async () => { await setMeta("readSite", s.value); render(); toast("تغيّر موقع القراءة"); };
+  const l = el("label", "sort"); l.append(el("span", "", "موقع القراءة"), s);
+  box.append(l, btn("btn", "تغيّر عنوان الموقع؟", () => { back(); setTimeout(moveSheet, 60); })); return box;
+}
+// "https://new.site/novel/shadow-slave" -> "https://new.site/novel/{slug}"; "" when no catalog novel is in it
+function tplFrom(u){
+  try {
+    const x = new URL(u.trim()); if (!/^https?:$/.test(x.protocol)) return "";
+    const parts = x.pathname.split("/"), i = parts.findIndex(p => p && catBy.slug.has(decodeURIComponent(p)));
+    return i < 0 ? "" : x.origin + parts.slice(0, i).join("/") + "/{slug}";
+  } catch(e){ return ""; }
+}
+function moveSheet(){
+  const f = sheet("انتقل موقع القراءة؟");
+  f.appendChild(el("p", "small", "افتح أي رواية في العنوان الجديد، والصق رابط صفحتها هنا، فتنتقل إليه كل روابط القراءة."));
+  const i = document.createElement("input"); i.type = "url"; i.dir = "ltr"; i.placeholder = "https://…"; const l = el("label", "f", "الرابط"); l.appendChild(i); f.appendChild(l);
+  const acts = el("div", "acts");
+  acts.appendChild(btn("btn primary", "انقل الروابط", async () => {
+    const t = tplFrom(i.value); if (!t){ toast("لم أجد في الرابط رواية يعرفها الفهرس، جرّب رواية أخرى"); return; }
+    await setMeta("siteTpl", t); back(); render(); toast("صارت القراءة على " + siteName()); }));
+  if (meta.siteTpl) acts.appendChild(btn("btn", "رجوع إلى novelping", async () => { await setMeta("siteTpl", ""); back(); render(); toast("عادت الروابط إلى novelping"); }));
+  f.appendChild(acts);
 }
 
 /* ---------- shelves ---------- */

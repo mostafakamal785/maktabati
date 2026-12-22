@@ -7,7 +7,6 @@ let cview = {q: "", genres: [], sort: "rank", state: "all", hideMine: true, show
 try { Object.assign(cview, JSON.parse(localStorage.getItem("cview") || "{}"), {q: "", shown: 40}); } catch(e) {}
 const saveCview = () => { try { localStorage.setItem("cview", JSON.stringify({...cview, q: ""})); } catch(e) {} };
 const npCover = slug => "https://images.novelping.com/novel_200_89/" + slug + ".jpg";
-const npUrl = slug => "https://novelping.com/book/" + slug;
 const npCoverBig = slug => "https://images.novelping.com/novel/" + slug + ".jpg";
 
 // novelping writes "Super Gene Ⅱ" with one Roman-numeral character; your library has "Super Gene II"
@@ -217,9 +216,11 @@ function catCard(it, after){
   if (it.genres.length){ const tg = el("div", "tags"); cardTags(it).forEach(g => tg.appendChild(el("span", "tag", g))); body.appendChild(tg); }
   const sl = shelfLine(it.slug); if (sl) body.insertBefore(sl, body.querySelector(".tags"));
   const a = el("div", "acts"); const mine = inLibrary(it);
-  if (mine) a.appendChild(btn("btn", "في مكتبتك ✓", () => { if (after){ detail(mine.key); return; } setTab("lib"); setTimeout(() => detail(mine.key), 50); }));
+  if (mine) a.appendChild(btn("btn", "عندك ✓", () => { if (after){ detail(mine.key); return; } setTab("lib"); setTimeout(() => detail(mine.key), 50); }));
   else a.appendChild(btn("btn primary", "+ أضف", () => addFromCatalog(it, after)));
-  const site = readSites({slug: it.slug, ar: it.ar})[0]; const l = el("a", "btn", site.site === "kol" ? "اقرأ بالعربية" : "اقرأ"); l.href = site.url; l.target = "_blank"; l.rel = "noopener"; a.appendChild(l);
+  const sites = readSites({slug: it.slug, ar: it.ar}), arabic = sites.find(s => s.site === "kol");
+  if (arabic){ const l = el("a", "btn", "عربي"); l.href = arabic.url; l.target = "_blank"; l.rel = "noopener"; l.setAttribute("aria-label", arabic.label); a.appendChild(l); }
+  const main = sites.find(s => s !== arabic); const l = el("a", "btn", "اقرأ"); l.href = main.url; l.target = "_blank"; l.rel = "noopener"; a.appendChild(l);
   body.appendChild(a); c.append(cv, body); return c;
 }
 /* ---------- «اكتشف»: a handful of novels that suit your taste, and one picked at random ---------- */
@@ -325,7 +326,7 @@ function addFromCatalog(it, done, shared){
   ORDER.forEach(k => sg.appendChild(btn("status-opt s-" + k, STATUS[k], async () => {
     const now = Date.now(); const taken = find(KEY(it.title));
     const key = taken && !taken.deleted ? KEY(it.title) + "~" + it.slug : KEY(it.title);
-    const n = {key, aliases: [], title: it.title, altTitle: "", url: binUrl(it.slug), chapter: 0, total: it.full ? it.latest : 0, status: k, rating: 0, note: "",
+    const n = {key, aliases: [], title: it.title, altTitle: "", url: npUrl(it.slug), chapter: 0, total: it.full ? it.latest : 0, status: k, rating: 0, note: "",
       shelves: lists, genres: it.genres, author: it.author, desc: "", source: "novelping", coverUrl: npCover(it.slug), links: ["novelping:" + it.slug], createdAt: now, updatedAt: now};
     back(); await save(n); if (shared && shared.ch) await applyChapter(n, shared.ch, shared.url); else toast("أُضيفت إلى مكتبتك: " + it.title); if (tab === "cat") renderCatalog(); if (done) done();
   })));

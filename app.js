@@ -328,6 +328,7 @@ function card(n){
   const m = el("div", "meta");
   const fresh = newChapters(n); if (fresh) m.appendChild(el("span", "new-ch", "+" + fresh + " جديد"));
   const left = n.status === "reading" ? leftChapters(n) : 0; if (left) m.appendChild(el("span", "", "متبقٍ " + left + " فصل"));
+  const arabic = sitesOf(n).find(s => s.site === "kol"); if (arabic){ const l = el("a", "ar-link", "عربي حتى " + arFor(n)[5]); l.href = arabic.url; l.target = "_blank"; l.rel = "noopener"; m.appendChild(readingLink(l, n)); }
   if (n.rating > 0) m.appendChild(el("span", "stars", "★".repeat(n.rating) + "☆".repeat(5 - n.rating)));
   (n.shelves||[]).slice(0, 3).forEach(s => m.appendChild(el("span", "tag shelf", s)));
   if (n.lastReadAt || n.updatedAt) m.appendChild(el("span", "", "آخر تحديث " + ago(n.lastReadAt || n.updatedAt)));
@@ -554,8 +555,7 @@ function drawDetail(){
   const link = (text, url) => { const l = el("a", "btn", text); l.href = url; l.target = "_blank"; l.rel = "noopener"; a.appendChild(readingLink(l, n)); };
   if (cont && !passed(n) && !sites.some(s => s.url === cont)) link("أكمل القراءة", cont);
   sites.forEach(s => link(s.label, s.url));
-  if (!sites.length) link("ابحث عنها في novelbin", searchUrl(n.title));
-  if (onSite(n.lastChapterUrl, "novelping") && cont !== n.lastChapterUrl && !passed(n)) link("الفصل الأخير في novelping", n.lastChapterUrl);
+  if (!sites.length) link("ابحث عنها", searchUrl(n.title));
   a.appendChild(btn("btn", "تحديث من رابط", () => pasteSheet(n)));
   w.appendChild(a);
   if (n.status !== "done" && n.status !== "dropped"){ const qa = el("div", "acts"); qa.append(...queueButtons(n)); w.appendChild(qa); }

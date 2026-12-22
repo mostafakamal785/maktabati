@@ -161,7 +161,7 @@ function detailExtras(w, n){
   // when the reading site is down or gone
   const d = el("details", "alt"); d.appendChild(el("summary", "", "الرابط لا يفتح؟"));
   const acts = el("div", "acts");
-  [["novelbin", "site:novelbin.com "], ["freewebnovel", "site:freewebnovel.com "], ["أي موقع", ""]].forEach(([label, site]) => {
+  [["freewebnovel", "site:freewebnovel.com "], ["أي موقع", ""]].forEach(([label, site]) => {
     const a = el("a", "btn", "ابحث في " + label); a.target = "_blank"; a.rel = "noopener"; a.href = "https://www.google.com/search?q=" + encodeURIComponent(site + '"' + n.title + '" novel'); acts.appendChild(a); });
   d.appendChild(acts); box.appendChild(d);
   w.appendChild(box);
