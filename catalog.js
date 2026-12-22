@@ -33,7 +33,11 @@ function buildMine(){
   lib().forEach(n => { m.set(n.key, n); if (n.catSlug && n.catSlug !== "-") m.set("np:" + n.catSlug, n); (n.aliases||[]).forEach(a => m.set(a, n)); idsOf(n).forEach(id => { if (id.indexOf("novelping:") === 0) m.set("np:" + id.slice(10), n); }); });
   return m;
 }
-function inLibrary(it){ const m = mineIdx || buildMine(); return m.get(it.key) || m.get("np:" + it.slug) || null; }
+function inLibrary(it){
+  const m = mineIdx || buildMine(); const linked = m.get("np:" + it.slug); if (linked) return linked;
+  const n = m.get(it.key); if (!n) return null;
+  const c = catFor(n); return !c || c.slug === it.slug || c.key !== it.key ? n : null;
+}
 // what to show as the novel's length: the saved total, or the site's newest chapter when that is higher
 function totalOf(n){ const c = catFor(n); return Math.max(Number(n.total) || 0, c ? c.latest : 0); }
 // released since you last moved this novel: seenLatest is the site's last chapter at that moment
@@ -202,44 +206,6 @@ function setTab(t){
   else render();
 }
 
-function renderCatalog(){
-  const list = $("#list"); list.innerHTML = "";
-  const box = $("#catControls"); box.innerHTML = "";
-  if (!CAT){ const e = el("div", "empty"); e.append(el("b", "", navigator.onLine ? "جارٍ تحميل الفهرس…" : "الفهرس يحتاج إنترنت أول مرة"), el("span", "", "بعدها يبقى محفوظًا في جهازك ويتحدّث حين تتصل.")); list.appendChild(e); return; }
-  // controls: genres, state, sort, hide mine
-  const gl = el("div", "chips");
-  const counts = new Map(); CAT.items.forEach(r => r[5].forEach(g => counts.set(g, (counts.get(g)||0) + 1)));
-  const allG = btn("chip list", "كل الأنواع", () => { cview.genres = []; cview.shown = 40; saveCview(); renderCatalog(); }); allG.setAttribute("aria-pressed", !cview.genres.length); gl.appendChild(allG);
-  CAT.genres.map((g, i) => [g, counts.get(i) || 0]).filter(x => x[1]).sort((a, b) => b[1] - a[1]).forEach(([g, c]) => {
-    const on = cview.genres.includes(g);
-    const b = btn("chip list", g + " " + c, () => { cview.genres = on ? cview.genres.filter(x => x !== g) : [...cview.genres, g]; cview.shown = 40; saveCview(); renderCatalog(); });
-    b.setAttribute("aria-pressed", on); gl.appendChild(b);
-  });
-  box.appendChild(gl);
-  const row = el("div", "bar-row");
-  const st = document.createElement("select"); [["all", "كل الحالات"], ["ongoing", "مستمرة"], ["full", "مكتملة"]].forEach(([v, t]) => { const o = el("option", "", t); o.value = v; st.appendChild(o); }); st.value = cview.state;
-  st.onchange = () => { cview.state = st.value; cview.shown = 40; saveCview(); renderCatalog(); };
-  const so = document.createElement("select"); [["rank", "الأكثر قراءة"], ["forYou", "مقترحة لك"], ["chapters", "الأكثر فصولًا"], ["name", "الاسم"]].forEach(([v, t]) => { const o = el("option", "", t); o.value = v; so.appendChild(o); }); so.value = cview.sort;
-  so.onchange = () => { cview.sort = so.value; cview.shown = 40; saveCview(); renderCatalog(); };
-  const hm = btn("pill" + (cview.hideMine ? " on" : ""), cview.hideMine ? "إخفاء ما في مكتبتي ✓" : "إخفاء ما في مكتبتي", () => { cview.hideMine = !cview.hideMine; saveCview(); renderCatalog(); });
-  const l1 = el("label", "sort"); l1.appendChild(st); const l2 = el("label", "sort"); l2.appendChild(so);
-  row.append(hm, l1, l2); box.appendChild(row);
-  box.appendChild(btn("btn primary discover-btn", "✨ اكتشف رواية جديدة", discoverPage));
-
-  const q = KEY(cview.q); mineIdx = buildMine();
-  let items = CAT.items.map(r => catBy.slug.get(r[0])).filter(it =>
-    (!cview.genres.length || cview.genres.every(g => it.genres.includes(g))) &&
-    (cview.state === "all" || (cview.state === "full") === it.full) &&
-    (!q || it.key.includes(q) || it.akey.includes(q) || (it.arKey && it.arKey.includes(q))));
-  if (cview.hideMine) items = items.filter(it => !inLibrary(it));
-  if (cview.sort === "forYou"){ const sc = forYouScore(); items = items.filter(it => sc(it) > 0).sort((a, b) => sc(b) - sc(a)); }
-  else if (cview.sort === "chapters") items.sort((a, b) => b.latest - a.latest); else if (cview.sort === "name") items.sort((a, b) => a.title.localeCompare(b.title));
-  list.appendChild(el("p", "small cat-meta", items.length.toLocaleString("ar") + " رواية · الفهرس من novelping.com · آخر تحديث " + CAT.updatedAt.slice(0, 10)));
-  if (!items.length){ const e = el("div", "empty"); e.append(el("b", "", "لا نتائج"), el("span", "", "غيّر البحث أو الأنواع.")); list.appendChild(e); mineIdx = null; return; }
-  const frag = document.createDocumentFragment(); items.slice(0, cview.shown).forEach(it => frag.appendChild(catCard(it))); list.appendChild(frag);
-  if (items.length > cview.shown) list.appendChild(btn("btn more", "عرض المزيد (" + (items.length - cview.shown) + ")", () => { cview.shown += 60; renderCatalog(); }));
-  mineIdx = null;
-}
 function catCard(it, after){
   const c = el("article", "card cat-card");
   const cv = btn("cover", "", () => catDetail(it), "تفاصيل " + it.title); const im = document.createElement("img"); im.src = npCover(it.slug); im.alt = ""; im.loading = "lazy"; im.onerror = () => { cv.textContent = it.title.charAt(0); }; cv.appendChild(im);
@@ -307,7 +273,7 @@ function drawDiscover(page){
 /* ---------- a catalog novel's own page: what the browse pages tell, no description ---------- */
 function catDetail(it, opts){
   const page = el("div", "page"); page.setAttribute("role", "dialog"); page.setAttribute("aria-modal", "true"); page.opts = opts || {};
-  pushLayer(page); drawCatDetail(page, it);
+  pushLayer(page); logViewed(it.slug); drawCatDetail(page, it);
 }
 function drawCatDetail(page, it){
   page.innerHTML = ""; const w = el("div", "inner"); page.appendChild(w);
@@ -337,6 +303,7 @@ function drawCatDetail(page, it){
     if (it.ar) w.appendChild(arLine(it.ar));
   }
   if (page.opts.random) w.appendChild(randomActs(page, it));
+  w.appendChild(similarSection(it));
 }
 // under a randomly picked novel: another one, or never offer this one again
 function randomActs(page, it){
@@ -354,7 +321,8 @@ function addFromCatalog(it, done, shared){
   f.appendChild(el("p", "section-title", "أضفها بحالة"));
   let lists = []; const sg = el("div", "status-grid");
   ORDER.forEach(k => sg.appendChild(btn("status-opt s-" + k, STATUS[k], async () => {
-    const now = Date.now(); const key = KEY(it.title);
+    const now = Date.now(); const taken = find(KEY(it.title));
+    const key = taken && !taken.deleted ? KEY(it.title) + "~" + it.slug : KEY(it.title);
     const n = {key, aliases: [], title: it.title, altTitle: "", url: npUrl(it.slug), chapter: 0, total: it.full ? it.latest : 0, status: k, rating: 0, note: "",
       shelves: lists, genres: it.genres, author: it.author, desc: "", source: "novelping", coverUrl: npCover(it.slug), links: ["novelping:" + it.slug], createdAt: now, updatedAt: now};
     back(); await save(n); if (shared && shared.ch) await applyChapter(n, shared.ch, shared.url); else toast("أُضيفت إلى مكتبتك: " + it.title); if (tab === "cat") renderCatalog(); if (done) done();

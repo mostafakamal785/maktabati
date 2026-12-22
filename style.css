@@ -186,3 +186,34 @@ body[data-tab="cat"] #libControls,body[data-tab="lib"] #catControls,body[data-ta
 .disc-filters select{border:1px solid var(--line);background:var(--surface);border-radius:10px;padding:8px;font-size:14px;color:var(--fg);min-width:0}
 .disc-list{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
 @media (min-width:1000px){.page.discover .inner{max-width:1100px}.disc-list{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* offline reading */
+.offline{display:flex;flex-direction:column;gap:8px}
+.offline .acts .btn{flex:1}
+.cmd{white-space:pre-wrap;text-align:left;font-family:monospace;background:var(--bg);border-radius:8px;padding:8px;user-select:all}
+.page.reader{display:flex;flex-direction:column;overflow:hidden;gap:8px;padding-bottom:calc(10px + env(safe-area-inset-bottom,0px))}
+.r-top,.r-nav{display:flex;align-items:center;gap:8px;width:100%;max-width:720px;margin:0 auto}
+.r-name{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:14px;color:var(--muted);text-align:center}
+.r-nav .btn{flex:1}
+.r-scroll{flex:1;overflow-y:auto;overscroll-behavior:contain}
+.r-text{max-width:720px;margin:0 auto;line-height:1.9;overflow-wrap:anywhere;padding:4px 2px 24px}
+.r-text img{max-width:100%;height:auto}
+.r-text table{max-width:100%;border-collapse:collapse}
+.r-text td,.r-text th{border:1px solid var(--line);padding:4px 8px}
+
+/* history, health, filters, similar */
+.history{display:flex;flex-direction:column;gap:6px}
+.h-row{display:flex;gap:8px;align-items:stretch}
+.h-info{flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:start;border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:8px 12px;cursor:pointer}
+.h-title{max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.seg.modes{align-self:stretch}
+.seg.modes button{flex:1}
+.wrap-chips{flex-wrap:wrap;overflow:visible}
+.chip.exclude{border-color:var(--danger);color:var(--danger);text-decoration:line-through}
+.chip.on{border-color:var(--accent);color:var(--accent);font-weight:600}
+.f-body{display:flex;flex-direction:column;gap:12px}
+.extras,.similar{display:flex;flex-direction:column;gap:8px}
+.extras textarea{width:100%;border:1px solid var(--line);border-radius:10px;background:var(--surface);padding:8px 12px}
+.alt summary{cursor:pointer;color:var(--muted);font-size:14px;margin-bottom:8px}
+.hot{color:var(--accent)}
+.r-extra .btn{min-height:36px;font-size:13px}

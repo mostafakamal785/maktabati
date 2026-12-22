@@ -1,0 +1,24 @@
+name: Update reading tags
+on:
+  schedule:
+    - cron: "0 2 * * 2"   # every Tuesday 02:00 UTC
+  workflow_dispatch: {}
+permissions:
+  contents: write
+concurrency: catalog
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python catalog/tags.py
+      - name: Commit if it changed
+        run: |
+          git config user.name "catalog-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add catalog/tags.json
+          git diff --cached --quiet || { git commit -m "Update weekly reading tags" && git pull --rebase && git push; }

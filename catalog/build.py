@@ -67,9 +67,19 @@ def write(stage):
         sys.exit("only %d novels read (last catalog had %d), catalog not written" % (len(items), len(old)))
     used = sorted({g for it in items.values() for g in it["genres"]})
     gidx = {g: i for i, g in enumerate(used)}
+    rising = prev.get("rising", []) if old else []
+    if old:
+        try:
+            age = datetime.datetime.now(datetime.timezone.utc) - datetime.datetime.fromisoformat(prev["updatedAt"].replace("Z", "+00:00"))
+            if age >= datetime.timedelta(days=1):
+                ranks = {r[0]: i for i, r in enumerate(prev["items"])}
+                gains = [(s, (ranks[s] - i) / (i + 20)) for i, s in enumerate(order) if s in ranks and ranks[s] > i]
+                rising = [s for s, score in sorted(gains, key=lambda pair: pair[1], reverse=True)[:40]]
+        except (KeyError, ValueError, TypeError): pass
     data = {
         "source": "novelping.com", "updatedAt": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%MZ"),
         "genres": used,
+        "rising": rising,
         # one row per novel, most viewed first: [slug, title, author, latest chapter, 1 if completed, genre indexes]
         "items": [[s, items[s]["title"], items[s]["author"], items[s]["latest"], 1 if items[s]["full"] else 0, sorted(gidx[g] for g in items[s]["genres"])] for s in order],
     }
