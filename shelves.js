@@ -87,17 +87,18 @@ function shelfLine(slug){
 
 /* ---------- tags, grouped by the question they answer ---------- */
 const TAG_GROUPS = [
-  ["كيف تبدأ؟", ["reincarnation", "transmigration", "time-regression", "time-travel", "time-loop", "world-hopping"]],
-  ["مصدر القوة", ["system", "level-system", "game-elements", "cultivation", "magic", "sword-and-magic", "swordsmanship", "summoning-magic", "beast-taming", "alchemy", "crafting"]],
-  ["البطل", ["overpowered-protagonist", "weak-to-strong", "hidden-abilities", "villain", "antihero", "revenge", "male-protagonist", "female-protagonist"]],
-  ["العالم", ["apocalypse", "academy", "dungeons", "tower-climbing", "virtual-reality", "survival", "dragons", "kingdom-building", "territory-management", "sect-development", "farming"]],
-  ["العلاقة والإيقاع", ["harem", "romantic-subplot", "fast-progression", "slow-growth-at-start"]],
+  ["كيف تبدأ؟", ["reincarnation", "transmigration", "second-chance", "time-travel", "time-loop", "world-hopping"]],
+  ["مصدر القوة", ["system", "level-system", "game-elements", "cultivation", "magic", "sword-and-magic", "sword-wielder", "summoning-magic", "beast-companions", "alchemy", "crafting"]],
+  ["البطل", ["overpowered-protagonist", "weak-to-strong", "hidden-abilities", "clever-protagonist", "ruthless-protagonist", "villain", "antihero-protagonist", "revenge", "male-protagonist", "female-protagonist"]],
+  ["العالم", ["apocalypse", "academy", "dungeons", "evolution", "virtual-reality", "survival", "dragons", "kingdom-building", "territory-management", "army-building", "sect-development", "farming"]],
+  ["العلاقة والإيقاع", ["harem", "harem-seeking-protagonist", "romantic-subplot", "accelerated-growth", "slow-growth-at-start"]],
 ];
-const TAG_AR = {"reincarnation": "تناسخ", "transmigration": "انتقال لعالم آخر", "time-regression": "عودة بالزمن", "time-travel": "سفر عبر الزمن", "time-loop": "حلقة زمنية", "world-hopping": "تنقل بين العوالم",
-  "system": "نظام", "level-system": "مستويات", "game-elements": "عناصر ألعاب", "cultivation": "زراعة", "magic": "سحر", "sword-and-magic": "سيف وسحر", "swordsmanship": "مبارزة", "summoning-magic": "استدعاء", "beast-taming": "ترويض وحوش", "alchemy": "خيمياء", "crafting": "صناعة",
-  "overpowered-protagonist": "بطل خارق القوة", "weak-to-strong": "ضعيف يقوى", "hidden-abilities": "قدرات مخفية", "villain": "شرير", "antihero": "بطل رمادي", "revenge": "انتقام", "male-protagonist": "بطل", "female-protagonist": "بطلة",
-  "apocalypse": "نهاية العالم", "academy": "أكاديمية", "dungeons": "زنزانات", "tower-climbing": "صعود البرج", "virtual-reality": "واقع افتراضي", "survival": "نجاة", "dragons": "تنانين", "kingdom-building": "بناء مملكة", "territory-management": "إدارة إقليم", "sect-development": "بناء طائفة", "farming": "زراعة أرض",
-  "harem": "حريم", "romantic-subplot": "رومانسية جانبية", "fast-progression": "تقدم سريع", "slow-growth-at-start": "بداية بطيئة"};
+const TAG_AR = {"reincarnation": "تناسخ", "transmigration": "انتقال لعالم آخر", "second-chance": "فرصة ثانية", "time-travel": "سفر عبر الزمن", "time-loop": "حلقة زمنية", "world-hopping": "تنقل بين العوالم",
+  "system": "نظام", "level-system": "مستويات", "game-elements": "عناصر ألعاب", "cultivation": "زراعة", "magic": "سحر", "sword-and-magic": "سيف وسحر", "sword-wielder": "حامل سيف", "summoning-magic": "استدعاء", "beast-companions": "رفقاء وحوش", "alchemy": "خيمياء", "crafting": "صناعة",
+  "overpowered-protagonist": "بطل خارق القوة", "weak-to-strong": "ضعيف يقوى", "hidden-abilities": "قدرات مخفية", "villain": "شرير", "antihero-protagonist": "بطل رمادي", "revenge": "انتقام", "male-protagonist": "بطل", "female-protagonist": "بطلة",
+  "apocalypse": "نهاية العالم", "academy": "أكاديمية", "dungeons": "زنزانات", "evolution": "تطور", "virtual-reality": "واقع افتراضي", "survival": "نجاة", "dragons": "تنانين", "kingdom-building": "بناء مملكة", "territory-management": "إدارة إقليم", "sect-development": "بناء طائفة", "farming": "زراعة أرض",
+  "harem-seeking-protagonist": "بطل يسعى للحريم", "clever-protagonist": "بطل ذكي", "ruthless-protagonist": "بطل بلا رحمة", "army-building": "بناء جيش",
+  "harem": "حريم", "romantic-subplot": "رومانسية جانبية", "accelerated-growth": "نمو سريع", "slow-growth-at-start": "بداية بطيئة"};
 const tagLabel = slug => TAG_AR[slug] || tagName(slug);
 // what a card shows under the title: its tags (webnovel's # line), or its genres when it has none
 function cardTags(it){

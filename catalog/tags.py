@@ -3,17 +3,18 @@ Usage: python catalog/tags.py [max_pages] [--only slug,slug] [--minutes M]
 """
 import argparse, datetime, html, json, os, re, time, urllib.error, urllib.request
 
-# All 40 slugs checked against the saved /tags page.
+# Chosen from /tags, which lists how many novels carry each tag: a tag with a handful is no use as a filter.
 TAGS = [
     "reincarnation", "transmigration", "system", "weak-to-strong", "cultivation",
     "overpowered-protagonist", "game-elements", "level-system", "apocalypse",
-    "kingdom-building", "academy", "villain", "time-regression", "time-travel",
-    "time-loop", "virtual-reality", "dungeons", "tower-climbing", "survival",
-    "magic", "sword-and-magic", "swordsmanship", "alchemy", "crafting",
-    "farming", "beast-taming", "dragons", "romantic-subplot", "harem",
-    "female-protagonist", "male-protagonist", "antihero", "revenge",
-    "slow-growth-at-start", "fast-progression", "hidden-abilities", "summoning-magic",
+    "kingdom-building", "academy", "villain", "second-chance", "time-travel",
+    "time-loop", "virtual-reality", "dungeons", "evolution", "survival",
+    "magic", "sword-and-magic", "sword-wielder", "alchemy", "crafting",
+    "farming", "beast-companions", "dragons", "romantic-subplot", "harem",
+    "female-protagonist", "male-protagonist", "antihero-protagonist", "revenge",
+    "slow-growth-at-start", "accelerated-growth", "hidden-abilities", "summoning-magic",
     "world-hopping", "sect-development", "territory-management",
+    "harem-seeking-protagonist", "clever-protagonist", "ruthless-protagonist", "army-building",
 ]
 MAX_PAGES = 150
 # these two decide the male / female lead shelves, so they are read to their last page
@@ -87,10 +88,11 @@ def main():
     if selected - set(TAGS): parser.error("unknown tags: " + ",".join(sorted(selected - set(TAGS))))
     try:
         with open(OUT, encoding="utf-8") as f: prev = json.load(f)
-        names = list(dict.fromkeys(TAGS + prev["tags"]))
+        names = list(TAGS)     # a tag taken off the list leaves the file too
         entries = {tag: set() for tag in names}
         for slug, indexes in prev["items"].items():
-            for i in indexes: entries[prev["tags"][i]].add(slug)
+            for i in indexes:
+                if prev["tags"][i] in entries: entries[prev["tags"][i]].add(slug)
         previous_count = len(prev["items"])
     except FileNotFoundError:
         names, entries, previous_count = list(TAGS), {tag: set() for tag in TAGS}, 0
