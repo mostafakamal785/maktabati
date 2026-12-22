@@ -107,12 +107,15 @@ function cardTags(it){
 }
 
 /* ---------- the catalog's shelf bar ---------- */
-function shelfBar(){
-  const box = el("div", "shelf-bar"); if (!CLASS) return box;
-  const lead = el("div", "seg"); [["", "الكل"], ["m", "بطل"], ["f", "بطلة"]].forEach(([v, t]) => { const b = btn("", t, () => { cview.lead = v; reshow(); }); b.setAttribute("aria-pressed", (cview.lead || "") === v); lead.appendChild(b); });
-  const row = el("div", "chips");
-  [["", "كل الفئات"], ...SHELVES].forEach(([v, t]) => { const b = btn("chip list", t, () => { cview.cat = cview.cat === v ? "" : v; reshow(); }); b.setAttribute("aria-pressed", (cview.cat || "") === v); row.appendChild(b); });
-  box.append(lead, row); return box;
+let shelfScroll = 0; // the row is drawn again after every tap; keep it where the finger left it
+function shelfBar(mode){
+  const row = el("div", "chips"); row.addEventListener("scroll", () => shelfScroll = row.scrollLeft, {passive: true});
+  const chip = (label, on, fn) => { const b = btn("chip list", label, () => { fn(); reshow(); }); b.setAttribute("aria-pressed", on); row.appendChild(b); };
+  chip("🔥 رائج", mode === "trending", () => cview.sort = mode === "trending" ? "rank" : "trending");
+  if (!CLASS) return row;
+  [["m", "بطل"], ["f", "بطلة"]].forEach(([v, t]) => chip(t, cview.lead === v, () => cview.lead = cview.lead === v ? "" : v));
+  SHELVES.forEach(([v, t]) => chip(t, cview.cat === v, () => cview.cat = cview.cat === v ? "" : v));
+  return row;
 }
 // fan fiction has its own shelf: it is left out of the general list, but never out of a search
 function onShelf(it, q){

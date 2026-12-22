@@ -278,7 +278,7 @@ async function importFile(file){
   if (!lib().length || !plan.list.some(e => e.changed)){ await applyImport(plan); return; }
   importSheet(plan);
 }
-function importSheet(plan){
+function importSheet(plan, after){
   const f = sheet("ماذا سيتغيّر؟");
   const line = (t, c) => { if (c) f.appendChild(el("p", "sub", t + ": " + c)); };
   line("روايات ستضاف", plan.added.length); line("روايات ستتحدّث", plan.updated.length); line("روايات ستُحذف", plan.removed.length); line("سجلات تالفة ستُترك", plan.bad);
@@ -291,7 +291,7 @@ function importSheet(plan){
   names("سيرجع رقم الفصل للخلف", plan.back, e => e.before.chapter + " ← " + e.rec.chapter);
   names("ستُحذف", plan.removed, () => "");
   const acts = el("div", "acts");
-  acts.append(btn("btn primary", "طبّق", async () => { back(); await applyImport(plan); }), btn("btn", "إلغاء", () => back()));
+  acts.append(btn("btn primary", "طبّق", async () => { back(); await applyImport(plan); if (after) await after(); }), btn("btn", "إلغاء", () => back()));
   f.appendChild(acts);
 }
 async function undoImport(){

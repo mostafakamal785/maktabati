@@ -22,7 +22,8 @@ async function loadExtras(){
   if (!CLASS && meta.class) CLASS = meta.class;
   if (Date.now() - extraLoaded < 600000) return false;
   extraLoaded = Date.now();
-  const [tags, trend, cls] = await Promise.all([loadExtra("tags"), loadExtra("trending"), loadExtra("class")]);
+  const [tags, trend, cls, site] = await Promise.all(["tags", "trending", "class", "site"].map(loadExtra));
+  if (site) SITE = site;
   if (cls) CLASS = cls;
   if (tags) TAGS = tags;
   if (trend) setTrend(trend);
@@ -83,7 +84,7 @@ function catFilterSheet(){
     body.appendChild(select("الحالة", "state", [["all", "كل الحالات"], ["ongoing", "مستمرة"], ["full", "مكتملة"]]));
     if (CLASS){ const t2 = el("div", "two"); t2.append(select("الأصل", "origin", [["", "الكل"], ["t", "مترجمة"], ["c", "صينية"], ["k", "كورية"], ["j", "يابانية"], ["e", "مكتوبة بالإنجليزية"]]), select("أقل تقييم", "minRate", [[0, "بلا حد"], [3.5, "3.5"], [4, "4"], [4.3, "4.3"], [4.6, "4.6"]])); body.appendChild(t2); }
     const toggle = (label, key) => { const b = btn("shelf-toggle", label, () => { cview[key] = !cview[key]; reshow(); paint(); }); b.setAttribute("aria-pressed", !!cview[key]); return b; };
-    const tg = el("div", "grid-opts"); tg.append(toggle("المترجمة للعربية فقط", "arOnly"), toggle("أيّ نوع من المختارة يكفي", "anyGenre")); body.appendChild(tg);
+    const tg = el("div", "grid-opts"); tg.append(toggle("إخفاء ما في مكتبتي", "hideMine"), toggle("المترجمة للعربية فقط", "arOnly"), toggle("أيّ نوع من المختارة يكفي", "anyGenre")); body.appendChild(tg);
     body.appendChild(el("p", "small", "في الأنواع والوسوم: ضغطة للاشتراط، وثانية للاستبعاد، وثالثة للإلغاء."));
     if (!TAGS) body.appendChild(el("p", "small", "لم تُجمع الوسوم بعد. تظهر هنا بعد أول تشغيل لجمعها."));
     else {
@@ -129,32 +130,24 @@ function renderCatalog(){
   const box = $("#catControls"); box.innerHTML = "";
   if (!CAT){ const e = el("div", "empty"); e.append(el("b", "", navigator.onLine ? "جارٍ تحميل الفهرس…" : "الفهرس يحتاج إنترنت أول مرة"), el("span", "", "بعدها يبقى محفوظًا في جهازك ويتحدّث حين تتصل.")); list.appendChild(e); return; }
   loadExtras().then(changed => { if (changed && tab === "cat") renderCatalog(); });
-  // the three lists
-  const modes = el("div", "seg modes");
-  const mode = ["trending","rising"].includes(cview.sort) ? cview.sort : "all";
-  [["all", "الكل"], ["trending", "رائج الآن"], ["rising", "صاعدة"]].forEach(([v, t]) => { const b = btn("", t, () => { cview.sort = v === "all" ? "rank" : v; reshow(); }); b.setAttribute("aria-pressed", mode === v); modes.appendChild(b); });
-  box.appendChild(modes);
-  box.appendChild(shelfBar());
-  // what is filtered right now, removable in one tap
-  const n = activeCount();
-  const chips = el("div", "chips");
-  chips.appendChild(btn("chip list" + (n ? " on" : ""), n ? "الفلترة (" + n + ")" : "الفلترة", catFilterSheet));
-  [["genres","notGenres", x => x], ["notGenres","genres", x => x], ["tags","notTags", tagLabel], ["notTags","tags", tagLabel]].forEach(([k, other, label]) => cview[k].forEach(v => {
-    const exc = k.startsWith("not");
-    chips.appendChild(btn("chip list" + (exc ? " exclude" : ""), (exc ? "بدون " : "") + label(v) + " ✕", () => { cview[k] = cview[k].filter(x => x !== v); reshow(); }));
-  }));
-  if (n) chips.appendChild(btn("chip list add", "امسح", () => { clearFilters(); reshow(); }));
-  box.appendChild(chips);
-  const row = el("div", "bar-row");
-  const hm = btn("pill" + (cview.hideMine ? " on" : ""), cview.hideMine ? "إخفاء ما في مكتبتي ✓" : "إخفاء ما في مكتبتي", () => { cview.hideMine = !cview.hideMine; reshow(); });
-  row.appendChild(hm);
-  if (mode === "all"){
-    const so = document.createElement("select"); [["rank", "الأكثر قراءة"], ["rating", "الأعلى تقييمًا"], ["forYou", "مقترحة لك"], ["chapters", "الأكثر فصولًا"], ["name", "الاسم"]].forEach(([v, t]) => { const o = el("option", "", t); o.value = v; so.appendChild(o); }); so.value = cview.sort;
-    so.onchange = () => { cview.sort = so.value; reshow(); };
-    const l = el("label", "sort"); l.appendChild(so); row.appendChild(l);
+  const mode = ["trending","rising"].includes(cview.sort) ? cview.sort : "all", n = activeCount();
+  // first row: filter, order, discover
+  const row = el("div", "bar-row cat-row"), so = document.createElement("select"); so.setAttribute("aria-label", "الترتيب");
+  [["rank", "الأكثر قراءة"], ["trending", "رائج الآن"], ["rising", "صاعدة"], ["rating", "الأعلى تقييمًا"], ["forYou", "مقترحة لك"], ["chapters", "الأكثر فصولًا"], ["name", "الاسم"]].forEach(([v, t]) => { const o = el("option", "", t); o.value = v; so.appendChild(o); });
+  so.value = cview.sort; so.onchange = () => { cview.sort = so.value; reshow(); };
+  const l = el("label", "sort"); l.appendChild(so);
+  row.append(btn("pill" + (n ? " on" : ""), n ? "الفلترة (" + n + ")" : "الفلترة", catFilterSheet), l, btn("pill", "✨ اكتشف", discoverPage)); box.appendChild(row);
+  // second row: hot now, the lead, the shelves
+  const shelves = shelfBar(mode); box.appendChild(shelves); shelves.scrollLeft = shelfScroll;
+  // the genres and tags in force, removable in one tap; no row when there are none
+  if (cview.genres.length + cview.notGenres.length + cview.tags.length + cview.notTags.length){
+    const chips = el("div", "chips");
+    [["genres", x => x], ["notGenres", x => x], ["tags", tagLabel], ["notTags", tagLabel]].forEach(([k, label]) => cview[k].forEach(v => {
+      const exc = k.startsWith("not");
+      chips.appendChild(btn("chip list" + (exc ? " exclude" : ""), (exc ? "بدون " : "") + label(v) + " ✕", () => { cview[k] = cview[k].filter(x => x !== v); reshow(); }));
+    }));
+    chips.appendChild(btn("chip list add", "امسح", () => { clearFilters(); reshow(); })); box.appendChild(chips);
   }
-  row.appendChild(btn("pill", "✨ اكتشف", discoverPage));
-  box.appendChild(row);
 
   const q = KEY(cview.q); mineIdx = buildMine();
   const hidden = new Set(meta.discHide || []);

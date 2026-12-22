@@ -214,7 +214,7 @@ async function bump(n, d){
 function filtered(skipStatus){
   const q = view.q.trim().toLowerCase();
   return lib().filter(n => {
-    if (!skipStatus && view.status !== "all" && n.status !== view.status) return false;
+    if (!skipStatus && !q && view.status !== "all" && n.status !== view.status) return false;
     if (view.shelves.length && !view.shelves.every(s => (n.shelves||[]).includes(s))) return false;
     if (view.cats.length && !view.cats.includes(classOfNovel(n).cat || "x")) return false;
     if (view.genres.length && !view.genres.some(g => (n.genres||[]).includes(g))) return false;
@@ -235,10 +235,11 @@ function render(){
   if (tab === "cat"){ renderCatalog(); if (detailKey) drawDetail(); return; }
   const base = filtered(true);
   const chips = $("#statusChips"); chips.innerHTML = "";
-  [["all", "الكل", base.length], ...ORDER.map(k => [k, STATUS[k], base.filter(n => n.status === k).length])].forEach(([k, label, c]) => {
+  const searching = !!view.q.trim(), kept = searching ? base : base.filter(n => n.status !== "dropped");
+  [...ORDER.slice(0, 1).map(k => [k, STATUS[k], base.filter(n => n.status === k).length]), ["all", "الكل", kept.length], ...ORDER.slice(1).map(k => [k, STATUS[k], base.filter(n => n.status === k).length])].forEach(([k, label, c]) => {
     if (k !== "all" && !c && view.status !== k) return;
-    const b = btn("chip", label + " " + c, () => { view.status = k; saveView(); render(); });
-    b.setAttribute("aria-pressed", view.status === k); chips.appendChild(b);
+    const b = btn("chip", label + " " + c, () => { view.status = k; if (searching && k !== "all"){ view.q = ""; $("#q").value = ""; } saveView(); render(); });
+    b.setAttribute("aria-pressed", searching ? k === "all" : view.status === k); chips.appendChild(b);
   });
   $("#count").textContent = lib().length ? lib().length + " رواية" : "";
   // lists bar: one tap shows a list, a second tap on it goes back to everything
@@ -262,13 +263,16 @@ function render(){
   if (!lib().length){
     const e = el("div", "empty"); e.append(el("b", "", "مكتبتك فارغة"),
       el("span", "", "استورد ملف البداية «مكتبتي_بداية.json» أو ملف مزامنة من جهازك الآخر، أو أضف أول رواية بيدك."),
-      btn("btn primary", "استيراد ملف", () => $("#fileIn").click()), btn("btn", "إضافة رواية", () => editSheet(null)));
+      btn("btn primary", "استيراد ملف", () => $("#fileIn").click()), btn("btn", "استرجاع من GitHub", cloudSheet), btn("btn", "إضافة رواية", () => editSheet(null)));
     list.appendChild(e);
   } else {
-    const shown = (view.status === "all" ? base : base.filter(n => n.status === view.status)).sort(SORTS[view.sort] || SORTS.recent);
+    const shown = (searching || view.status === "all" ? kept.slice() : base.filter(n => n.status === view.status)).sort(SORTS[view.sort] || SORTS.recent);
     if (!shown.length){ const e = el("div", "empty"); e.append(el("b", "", "لا نتائج"), el("span", "", "غيّر البحث أو الحالة أو القائمة.")); list.appendChild(e); }
-    if (!view.q && view.status === "all" && !view.shelves.length && !view.genres.length && !view.cats.length && !sel) list.append(noticesStrip(), recentStrip(), queueStrip());
+    const plain = !view.q && !view.shelves.length && !view.genres.length && !view.cats.length && !sel;
+    if (plain && view.status === "all") list.append(noticesStrip(), recentStrip(), queueStrip());
+    if (plain && view.status === "reading") list.append(noticesStrip(), queueStrip());
     const frag = document.createDocumentFragment(); shown.forEach(n => frag.appendChild(card(n))); list.appendChild(frag);
+    if (plain && view.status !== "dropped") list.appendChild(btn("btn more", "ماذا أقرأ بعدها؟", nextPage));
   }
   if (detailKey) drawDetail();
 }
@@ -281,7 +285,7 @@ function notice(text, actLabel, act, onClose){
   return b;
 }
 function noticesStrip(){
-  const w = el("div", "notices");
+  const w = el("div", "notices"); siteNotice(w); cloudNotice(w);
   // new chapters: shown again only when the set of releases changes
   const fresh = lib().filter(n => newChapters(n) > 0);
   if (fresh.length){
@@ -726,7 +730,7 @@ function menuSheet(){
   f.appendChild(el("p", "section-title", "المزامنة بين الجوال والكمبيوتر"));
   f.appendChild(el("p", "small", "صدّر ملفًا من جهاز، وانقله بأي طريقة، ثم استورده في الجهاز الآخر. الدمج يأخذ الأحدث لكل رواية ولا يكرر شيئًا."
     + (meta.lastExport ? " آخر تصدير: " + ago(meta.lastExport) + "." : "")));
-  const a1 = el("div", "acts"); a1.append(btn("btn primary", "تصدير ملف المزامنة", () => { back(); exportSync(); }), btn("btn", "استيراد ملف", () => { back(); $("#fileIn").click(); })); f.appendChild(a1);
+  const a1 = el("div", "acts"); a1.append(btn("btn primary", "تصدير ملف المزامنة", () => { back(); exportSync(); }), btn("btn", "استيراد ملف", () => { back(); $("#fileIn").click(); }), btn("btn", cloud() ? "النسخ التلقائي ✓" : "نسخ تلقائي", () => { back(); setTimeout(cloudSheet, 60); })); f.appendChild(a1);
   f.appendChild(el("p", "section-title", "القراءة بلا إنترنت"));
   const a3 = el("div", "acts"); a3.append(btn("btn", "استيراد ملف EPUB", () => { back(); pickBooks(null); }), btn("btn", "كيف أحصل عليه؟", () => { back(); setTimeout(helpSheet, 50); })); f.appendChild(a3);
   f.appendChild(el("p", "small", "ملف المزامنة ينقل تقدّمك فقط، لا الفصول المحفوظة."));
@@ -828,9 +832,10 @@ document.addEventListener("DOMContentLoaded", async () => {
   if (history.state) history.replaceState(null, "");
   try { await openDB(); await loadAll(); await loadBooks(); if (!meta.firstSeen) await setMeta("firstSeen", Date.now()); }
   catch(e){ $("#list").innerHTML = ""; const x = el("div", "empty"); x.append(el("b", "", "تعذّر فتح التخزين"), el("span", "", "افتح التطبيق في متصفح Chrome عادي، لا في وضع التصفح الخفي.")); $("#list").appendChild(x); return; }
+  view.status = lib().some(n => n.status === "reading") ? "reading" : "all"; // open on what you are reading
   setTab("lib");
   const catReady = loadCatalog().then(() => { if (tab === "lib") render(); if (detailKey) drawDetail(); }).catch(() => {});
-  catReady.then(loadExtras).then(refreshIfStale).catch(() => {});
+  catReady.then(loadExtras).then(refreshIfStale).catch(() => {}).then(() => cloudSave()).catch(() => {});
   if (navigator.storage && navigator.storage.persist){ try { const p = await navigator.storage.persist(); meta.persisted = p; } catch(e) {} }
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
   // opened from Android's share menu: index.html?title=…&text=…&url=…

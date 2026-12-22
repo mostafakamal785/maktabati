@@ -131,7 +131,7 @@ function forgotten(){
 }
 function menuExtras(box){
   box.append(btn("btn", "السجل", () => { back(); setTimeout(() => historySheet(), 50); }),
-    btn("btn", "ذكّرني برواية", () => { back(); setTimeout(forgotten, 80); }),
+    btn("btn", "ماذا أقرأ بعدها؟", () => { back(); setTimeout(nextPage, 80); }), btn("btn", "ذكّرني برواية", () => { back(); setTimeout(forgotten, 80); }),
     btn("btn", "حالة التطبيق", () => { back(); setTimeout(healthSheet, 50); }));
   box.appendChild(siteSelect());
   if (meta.undoImport) box.appendChild(btn("btn", "تراجع عن آخر استيراد", async () => { back(); if (await ask("يرجع ما غيّره آخر استيراد إلى ما كان قبله. متابعة؟")) await undoImport(); }));

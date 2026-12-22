@@ -218,11 +218,18 @@ body[data-tab="cat"] #libControls,body[data-tab="lib"] #catControls,body[data-ta
 .hot{color:var(--accent)}
 .r-extra .btn{min-height:36px;font-size:13px}
 
-/* catalog shelves */
-.shelf-bar{display:flex;flex-direction:column;gap:8px}
-.shelf-bar:empty{display:none}
-.shelf-bar .seg{align-self:stretch}
-.shelf-bar .seg button{flex:1}
 .shelf-line{color:var(--fg)}
 .ar-link{color:var(--accent)}
 .cat-card .acts .btn{white-space:nowrap}
+
+/* header that steps aside, compact catalog controls, what to read next */
+header{transition:transform .2s ease}
+header.tucked{transform:translateY(calc(-100% - env(safe-area-inset-top,0px)))}
+@media (prefers-reduced-motion: reduce){header{transition:none}}
+#catControls{display:flex;flex-direction:column;gap:9px}
+#catControls:empty{display:none}
+.cat-row .sort{flex:1;min-width:0}
+.cat-row .sort select{width:100%}
+.cat-row .pill{white-space:nowrap}
+.why{color:var(--accent)}
+.why-not{color:var(--paused)}
