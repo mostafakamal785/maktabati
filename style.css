@@ -75,7 +75,6 @@ h1{font-family:var(--font-display);font-size:28px;line-height:1.2;margin:0}
 .empty{text-align:center;color:var(--muted);padding:40px 8px;display:flex;flex-direction:column;gap:10px;align-items:center;grid-column:1/-1}
 .empty b{color:var(--fg);font-size:18px}
 .empty .btn{min-width:220px}
-.fab{position:fixed;inset-inline-start:max(16px,env(safe-area-inset-left,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px));z-index:25;background:var(--accent);color:var(--accent-fg);border:0;border-radius:999px;padding:0 22px;height:54px;font-size:16px;font-weight:600;cursor:pointer;box-shadow:0 6px 20px rgba(0,0,0,.28)}
 /* full-screen novel page */
 .page{position:fixed;inset:0;z-index:40;background:var(--bg);overflow-y:auto;
   padding:calc(10px + env(safe-area-inset-top,0px)) max(16px,env(safe-area-inset-right,0px)) calc(28px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px))}
@@ -133,8 +132,7 @@ button.badge{background:none;cursor:pointer;font-family:inherit}
 .selbar .inner{max-width:1480px;margin:0 auto;display:flex;flex-direction:column;gap:8px}
 .selbar .acts .btn{flex:1;min-width:0;padding:8px 6px;font-size:14px}
 .sel-count{font-weight:600}
-body.selecting .fab{display:none}
-body.selecting{padding-bottom:calc(150px + env(safe-area-inset-bottom,0px))}
+body.selecting body.selecting{padding-bottom:calc(150px + env(safe-area-inset-bottom,0px))}
 .btn.minus{direction:ltr;unicode-bidi:isolate}
 
 /* continue reading strip, toast action */
@@ -153,7 +151,7 @@ body.selecting{padding-bottom:calc(150px + env(safe-area-inset-bottom,0px))}
 .tabs button{border:0;background:none;padding:9px;font-size:15px;color:var(--muted);cursor:pointer}
 .tabs button[aria-pressed="true"]{background:var(--accent);color:var(--accent-fg);font-weight:600}
 #libControls,#catControls{display:flex;flex-direction:column;gap:9px}
-body[data-tab="cat"] #libControls,body[data-tab="lib"] #catControls,body[data-tab="cat"] .fab,body[data-tab="cat"] #count{display:none}
+body[data-tab="cat"] #libControls,body[data-tab="lib"] #catControls,body[data-tab="cat"] #count{display:none}
 #catControls select{border:1px solid var(--line);background:var(--surface);border-radius:10px;padding:6px 8px;font-size:14px;color:var(--fg)}
 .cat-meta{grid-column:1/-1}
 .btn.more{grid-column:1/-1}
@@ -161,14 +159,17 @@ body[data-tab="cat"] #libControls,body[data-tab="lib"] #catControls,body[data-ta
 @media (min-width:900px){#libControls,#catControls,.tabs{flex:1 1 100%}}
 .cat-card .acts{flex-wrap:nowrap}
 .cat-card .acts .btn{flex:1;min-width:0}
-.quick-ch .btn{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;padding:8px 4px;min-width:0}
+.quick-ch{display:grid;grid-template-columns:repeat(5,minmax(0,1fr))}
+.quick-ch .btn{display:flex;flex-direction:column;align-items:center;gap:2px;padding:8px 4px;min-width:0}
 .quick-ch .btn .small{opacity:.7}
 .cat-link{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:10px 0;padding:10px 12px;border:1px dashed var(--line);border-radius:10px}
 .cat-link .small{flex:1;min-width:180px}
 .notices{display:flex;flex-direction:column;gap:8px;grid-column:1/-1}
 .notices:empty{display:none}
-.notice{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 12px;border:1px solid var(--accent);border-radius:12px;background:var(--accent-soft)}
-.notice>span{flex:1;min-width:180px;font-weight:600}
+.notice{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:7px 12px;border:1px solid var(--accent);border-radius:12px;background:var(--accent-soft)}
+.notice>span{flex:1;min-width:150px;font-weight:600;font-size:14px}
+.notice .btn{min-height:36px;padding:4px 12px;font-size:14px}
+.notice .btn.x{border:0;background:none;padding:4px 8px;color:var(--muted)}
 .stat-tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
 .stat{display:flex;flex-direction:column;gap:2px;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
 .stat b{font-size:22px;font-variant-numeric:tabular-nums}
@@ -272,3 +273,23 @@ header.tucked{transform:translateY(calc(-100% - env(safe-area-inset-top,0px)))}
 .pair .thumb{width:36px}
 .pair .thumb:first-child{transform:rotate(8deg);opacity:.85;margin-inline-end:-18px}
 @media (min-width:700px){.cover-grid{grid-template-columns:repeat(8,minmax(0,1fr))}}
+
+/* the chapter number is a button; the novel page keeps one main action */
+button.num{border:1px solid var(--line);background:var(--surface2);border-radius:10px;padding:7px 11px;cursor:pointer;color:var(--fg)}
+.num b{font-weight:600}
+.bar-row .sort{flex:1;min-width:0}
+.bar-row .sort select{width:100%}
+.btn.wide{min-height:52px;font-size:18px}
+.row-3 .btn{flex:1;white-space:nowrap}
+.row-3 .btn.minus{flex:0 0 52px}
+.p-desc.clamp{display:-webkit-box;-webkit-line-clamp:5;-webkit-box-orient:vertical;overflow:hidden}
+.panel .link{align-self:flex-start}
+.panel .desc-box{display:flex;flex-direction:column;gap:10px}
+.more-box summary{cursor:pointer;font-size:16px;font-weight:600}
+.more-box:not([open]){gap:0}
+.more-box[open] summary{margin-bottom:10px}
+.more-box>*+*{margin-top:10px}
+.small.full{flex:1 1 100%}
+.pick-row{display:flex;align-items:center;gap:10px}
+.pick-open{flex:1;min-width:0;display:grid;grid-template-columns:48px minmax(0,1fr);gap:10px;align-items:center;border:0;background:none;padding:0;text-align:start;cursor:pointer}
+.pick-row>.btn{flex:0 0 44px;padding:0;color:var(--accent);font-size:20px}

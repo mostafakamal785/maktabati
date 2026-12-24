@@ -70,7 +70,7 @@ const leftChapters = n => { const c = catFor(n); return c && c.latest > (n.chapt
 function markSeen(n){ const c = catFor(n); if (c && c.latest > 0) n.seenLatest = c.latest; }
 
 async function loadCatalog(refresh){
-  if (!CAT && meta.catalog) indexCatalog(meta.catalog);
+  if (!CAT){ const [d] = await Promise.all([bigMeta("catalog"), bigMeta("fresh")]); if (d && !CAT) indexCatalog(d); }
   if (refresh || !CAT) try {
     const r = await fetch("catalog/catalog.json", {cache: "no-cache"});
     if (r.ok){ const d = await r.json(); if (!CAT || d.updatedAt !== CAT.updatedAt){ indexCatalog(d); await setMeta("catalog", d); } }
@@ -96,7 +96,7 @@ function indexArabic(d){
   if (CAT) catBy.slug.forEach(it => { const r = arBy.get(it.key); it.ar = r || null; it.arKey = r ? KEY(r[1]) : ""; });
 }
 async function loadArabic(refresh){
-  if (!AR && meta.arabic) indexArabic(meta.arabic);
+  if (!AR){ const d = await bigMeta("arabic"); if (d && !AR) indexArabic(d); }
   if (refresh || !AR) try {
     const r = await fetch("catalog/arabic.json", {cache: "no-cache"});
     if (r.ok){ const d = await r.json(); if (!AR || d.updatedAt !== AR.updatedAt){ indexArabic(d); await setMeta("arabic", d); } }

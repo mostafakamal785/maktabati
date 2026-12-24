@@ -138,22 +138,21 @@ function menuExtras(box){
 }
 
 /* ---------- on a novel's page ---------- */
-function detailExtras(w, n){
-  const box = el("div", "extras");
-  const left = leftChapters(n);
-  if (n.status === "reading" && left){
-    let sum = 0; for (let i = 0; i < 14; i++) sum += (meta.readLog || {})[new Date(Date.now() - i * 86400000).toLocaleDateString("en-CA")] || 0;
-    const rate = sum / 14;
-    if (rate >= 1) box.appendChild(el("p", "small", "بوتيرتك في آخر أسبوعين (نحو " + Math.round(rate) + " فصلًا يوميًا) تلحق آخر فصل بعد " + Math.ceil(left / rate) + " يومًا، إن قرأتها وحدها."));
-  }
-  // when the reading site is down or gone
-  const d = el("details", "alt"); d.appendChild(el("summary", "", "الرابط لا يفتح؟"));
-  const acts = el("div", "acts");
-  [["freewebnovel", "site:freewebnovel.com "], ["أي موقع", ""]].forEach(([label, site]) => {
-    const a = el("a", "btn", "ابحث في " + label); a.target = "_blank"; a.rel = "noopener"; a.href = "https://www.google.com/search?q=" + encodeURIComponent(site + '"' + n.title + '" novel'); acts.appendChild(a); });
-  d.appendChild(acts); box.appendChild(d);
-  w.appendChild(box);
+// how long until you catch up, at your pace of the last two weeks
+function paceLine(n){
+  const left = leftChapters(n); if (n.status !== "reading" || !left) return null;
+  let sum = 0; for (let i = 0; i < 14; i++) sum += (meta.readLog || {})[new Date(Date.now() - i * 86400000).toLocaleDateString("en-CA")] || 0;
+  const rate = sum / 14, days = Math.ceil(left / rate); if (rate < 1) return null;
+  return el("p", "small", "بقي " + left + " فصلا. بوتيرتك (نحو " + Math.round(rate) + " يوميا) تلحق آخر فصل " + (days === 1 ? "في يوم واحد" : days === 2 ? "في يومين" : "بعد " + days + (days <= 10 ? " أيام" : " يوما")) + ".");
 }
+// when the reading site is down or gone
+function brokenLink(n){
+  const d = el("div", "acts"); d.appendChild(el("p", "small full", "الرابط لا يفتح؟"));
+  [["freewebnovel", "site:freewebnovel.com "], ["أي موقع", ""]].forEach(([label, site]) => {
+    const a = el("a", "btn", "ابحث في " + label); a.target = "_blank"; a.rel = "noopener"; a.href = "https://www.google.com/search?q=" + encodeURIComponent(site + '"' + n.title + '" novel'); d.appendChild(a); });
+  return d;
+}
+
 /* ---------- keep the catalog fresh without opening its tab ---------- */
 let freshChecked = 0; // the small file of newest chapters is looked at every half hour
 async function refreshIfStale(){

@@ -28,6 +28,13 @@ function rankRow(it, place, e){
   const side = el("span", "rank-side"); if (newlyHot(e)) side.appendChild(el("span", "tag shelf", "جديدة")); if (inLibrary(it)) side.appendChild(el("span", "small", "عندك ✓"));
   b.append(el("span", "rank-no" + (place <= 3 ? " top" : ""), String(place)), thumb(it), body, side); return b;
 }
+// a compact line with its own add button
+function pickRow(it, after){
+  const r = el("div", "pick-row"), open = btn("pick-open", "", () => catDetail(it)), k = classOf(it.slug), body = el("span", "rank-body"), mine = inLibrary(it);
+  const t = el("span", "rank-title", it.title); t.dir = "auto"; body.append(t, el("span", "small", [k.cat && k.cat !== "x" ? SHELF[k.cat] : it.genres[0], it.latest ? it.latest.toLocaleString("ar") + " فصل" : "", k.votes >= 5 ? "★ " + k.rating : ""].filter(Boolean).join(" · ")));
+  open.append(thumb(it), body);
+  r.append(open, mine ? btn("btn", "✓", () => detail(mine.key), "في مكتبتك، افتحها") : btn("btn", "+", () => addFromCatalog(it, after), "أضف " + it.title)); return r;
+}
 function coverTile(it, sub){
   const b = btn("tile", "", () => catDetail(it)), t = el("span", "tile-title", it.title); t.dir = "auto";
   b.append(thumb(it), t); if (sub) b.appendChild(el("span", "small", sub)); return b;

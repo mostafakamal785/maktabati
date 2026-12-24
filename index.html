@@ -23,7 +23,7 @@
       <div class="top-acts">
         <span class="count" id="count"></span>
         <button class="icon-btn" id="linkBtn" type="button" aria-label="تحديث من رابط فصل">🔗</button>
-        <button class="icon-btn" id="historyBtn" type="button" aria-label="سجل القراءة">🕘</button>
+        <button class="icon-btn" id="addBtn" type="button" aria-label="إضافة رواية">＋</button>
         <button class="icon-btn" id="menuBtn" type="button" aria-label="الإعدادات والمزامنة">☰</button>
       </div>
     </div>
@@ -33,9 +33,9 @@
     <div class="chips" id="statusChips" role="group" aria-label="الحالة"></div>
     <div class="chips" id="listChips" role="group" aria-label="القوائم"></div>
     <div class="bar-row">
-      <div class="bar-left"><button class="pill" id="filterBtn" type="button">الأنواع</button><button class="pill" id="selectBtn" type="button">تحديد</button></div>
-      <label class="sort"><span>الترتيب</span>
-        <select id="sort">
+      <button class="pill" id="filterBtn" type="button">التصنيف</button>
+      <label class="sort">
+        <select id="sort" aria-label="الترتيب">
           <option value="recent">آخر تحديث</option>
           <option value="name">الاسم</option>
           <option value="rating">التقييم</option>
@@ -52,7 +52,6 @@
   </header>
   <main class="list" id="list"></main>
 </div>
-<button class="fab" id="addBtn" type="button">+ رواية</button>
 <div id="layer"></div>
 <div class="toast" id="toast" aria-live="polite"></div>
 <input type="file" id="fileIn" accept=".json,application/json" hidden>

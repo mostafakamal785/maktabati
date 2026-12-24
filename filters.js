@@ -14,21 +14,24 @@ async function loadExtra(name){
     const r = await fetch("catalog/" + name + ".json", {cache: "no-cache"});
     if (r.ok){ const d = await r.json(); await setMeta(name, d); return d; }
   } catch(e) { /* offline: keep the saved copy */ }
-  return meta[name] || null;
+  return await bigMeta(name) || null;
 }
-let extraLoaded = 0;
-async function loadExtras(){
-  if (!TAGS && meta.tags) TAGS = meta.tags;
-  if (!TREND && meta.trending) setTrend(meta.trending);
-  if (!CLASS && meta.class) CLASS = meta.class;
-  if (Date.now() - extraLoaded < 600000) return false;
+let extraLoaded = 0, extraBusy = null;
+// saved copies first, then the site's; true when there is something new to draw
+function loadExtras(){ return extraBusy = extraBusy || readExtras().finally(() => extraBusy = null); }
+async function readExtras(){
+  let changed = false;
+  if (!TAGS && await bigMeta("tags")){ TAGS = meta.tags; changed = true; }
+  if (!TREND && await bigMeta("trending")){ setTrend(meta.trending); changed = true; }
+  if (!CLASS && await bigMeta("class")){ CLASS = meta.class; changed = true; }
+  if (Date.now() - extraLoaded < 600000) return changed;
   extraLoaded = Date.now();
   const [tags, trend, cls, site] = await Promise.all(["tags", "trending", "class", "site"].map(loadExtra));
   if (site) SITE = site;
   if (cls) CLASS = cls;
   if (tags) TAGS = tags;
   if (trend) setTrend(trend);
-  return !!(tags || trend || cls);
+  return changed || !!(tags || trend || cls);
 }
 function setTrend(d){ TREND = d; trendBy = new Map(); }
 // catalog slug -> the sites it is hot on, its place in each, and the day it entered (from novelping when it is there)
@@ -222,8 +225,7 @@ function similarSection(base){
     const items = lastSimilar.id === id && lastSimilar.cat === CAT && lastSimilar.tags === TAGS ? lastSimilar.items : similarTo(base);
     lastSimilar = {id, cat: CAT, tags: TAGS, items};
     if (items.length){
-      box.appendChild(el("p", "h3", "روايات مشابهة"));
-      const list = el("div", "disc-list"); items.forEach(it => list.appendChild(catCard(it, () => fill()))); box.appendChild(list);
+      const p = panel("روايات مشابهة"); items.forEach(it => p.appendChild(pickRow(it, () => fill()))); box.appendChild(p);
     }
     mineIdx = null;
   };

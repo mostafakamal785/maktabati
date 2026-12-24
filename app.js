@@ -36,16 +36,20 @@ function idb(store, mode, op){
 const putCover = (k, blob) => idb("covers", "readwrite", s => s.put(blob, k));
 const setMeta = (k, v) => { meta[k] = v; return idb("meta", "readwrite", s => s.put(v, k)); };
 
+const BIG_META = ["catalog", "class", "tags", "fresh", "arabic", "trending"];
+async function bigMeta(k){ if (meta[k] === undefined){ const v = await idb("meta", "readonly", s => s.get(k)); if (meta[k] === undefined) meta[k] = v; } return meta[k]; }
 async function loadAll(){
   all = adopt(await idb("novels", "readonly", s => s.getAll()));
   const keys = await idb("covers", "readonly", s => s.getAllKeys());
   const blobs = await idb("covers", "readonly", s => s.getAll());
   coverUrls.forEach(u => URL.revokeObjectURL(u)); coverUrls.clear();
   keys.forEach((k, i) => coverUrls.set(k, URL.createObjectURL(blobs[i])));
-  const mk = await idb("meta", "readonly", s => s.getAllKeys());
-  const mv = await idb("meta", "readonly", s => s.getAll());
-  const persisted = meta.persisted; // known from the browser, not stored
-  meta = {persisted}; mk.forEach((k, i) => meta[k] = mv[i]);
+  // the catalog files (some 6 MB) are left for bigMeta, so the library shows without waiting for them
+  const next = {persisted: meta.persisted}; // known from the browser, not stored
+  BIG_META.forEach(k => { if (k in meta) next[k] = meta[k]; });
+  const mk = (await idb("meta", "readonly", s => s.getAllKeys())).filter(k => !BIG_META.includes(k));
+  if (mk.length) await idb("meta", "readonly", s => { let r; mk.forEach(k => { r = s.get(k); const q = r; q.addEventListener("success", () => next[k] = q.result); }); return r; });
+  meta = next;
 }
 const lib = () => all.filter(n => !n.deleted);
 const find = k => k ? all.find(n => n.key === k || (n.aliases||[]).includes(k)) : null;
@@ -99,10 +103,12 @@ function allGenres(){ const s = new Map(); lib().forEach(n => (n.genres||[]).for
 /* ---------- layers: novel page and sheets close with the phone's back button ---------- */
 const layers = [];
 function pushLayer(node, onClose){ $("#layer").appendChild(node); layers.push({node, onClose}); history.pushState({layer: layers.length}, ""); }
-function back(steps){ steps = Math.min(typeof steps === "number" ? steps : 1, layers.length); if (steps) history.go(-steps); } // also used directly as a click handler
+let leaving = 0; // steps asked for and not yet done: a second call before popstate must never walk out of the app
+function back(steps){ steps = Math.min(typeof steps === "number" ? steps : 1, layers.length - leaving); if (steps > 0){ leaving += steps; history.go(-steps); } } // also used directly as a click handler
 // one popstate can stand for several steps (history.go(-2)), so close down to the depth history now reports
 window.addEventListener("popstate", e => {
   const depth = (e.state && e.state.layer) || 0;
+  leaving = 0;
   while (layers.length > depth){ const L = layers.pop(); L.node.remove(); if (L.onClose) L.onClose(); }
 });
 
@@ -245,12 +251,11 @@ function render(){
   $("#count").textContent = lib().length ? lib().length + " رواية" : "";
   // lists bar: one tap shows a list, a second tap on it goes back to everything
   const lc = $("#listChips"); lc.innerHTML = ""; const lists = allShelves();
-  lc.hidden = !lib().length;
+  lc.hidden = !view.shelves.length && !lib().some(n => (n.shelves||[]).length); // no row for lists nobody is in
   const allBtn = btn("chip list", "كل الروايات", () => { view.shelves = []; saveView(); render(); }); allBtn.setAttribute("aria-pressed", !view.shelves.length); lc.appendChild(allBtn);
   lists.forEach(s => { const on = view.shelves.includes(s);
     const b = btn("chip list", s + " " + lib().filter(n => (n.shelves||[]).includes(s)).length, () => { view.shelves = on && view.shelves.length === 1 ? [] : [s]; saveView(); render(); });
     b.setAttribute("aria-pressed", on); lc.appendChild(b); });
-  lc.appendChild(btn("chip list add", "+ قائمة", () => newShelfSheet(null)));
   const nf = view.genres.length + view.cats.length;
   $("#filterBtn").textContent = nf ? "التصنيف (" + nf + ")" : "التصنيف"; $("#filterBtn").classList.toggle("on", !!nf);
   $("#sort").value = view.sort;
@@ -282,7 +287,7 @@ const iso = t => "\u2068" + t + "\u2069"; // keeps an English name from flipping
 function notice(text, actLabel, act, onClose){
   const b = el("div", "notice"); const t = el("span", "", text); t.dir = "auto"; b.appendChild(t);
   const acts = el("div", "acts"); if (actLabel) acts.appendChild(btn("btn primary", actLabel, act));
-  acts.appendChild(btn("btn", "إخفاء", onClose)); b.appendChild(acts);
+  acts.appendChild(btn("btn x", "✕", onClose, "إخفاء")); b.appendChild(acts);
   return b;
 }
 function noticesStrip(){
@@ -342,7 +347,7 @@ function card(n){
   c.append(cv, body); return c;
 }
 function progress(n){
-  const p = el("div", "prog"); const num = el("div", "num", String(n.chapter || 0));
+  const p = el("div", "prog"); const num = btn("num", "", () => sel ? toggleSel(n.key) : returnSheet(n, true), "الفصل " + (n.chapter || 0) + "، اضغط لتغييره"); num.appendChild(el("b", "", String(n.chapter || 0)));
   const total = totalOf(n);
   num.appendChild(el("small", "", total ? "من " + total : "فصل")); p.appendChild(num);
   if (total > 0){ const b = el("div", "bar"); const i = document.createElement("i"); i.style.width = Math.min(100, Math.round((n.chapter||0) / total * 100)) + "%"; b.appendChild(i); p.appendChild(b); }
@@ -388,18 +393,19 @@ function checkReturn(){
   if (!n || n.deleted || gone > 86400000 || (Number(n.chapter) || 0) !== p.ch) return;
   returnSheet(n);
 }
-function returnSheet(n){
+// asked on coming back from the reading site; byHand: opened by tapping the chapter number
+function returnSheet(n, byHand){
   const c = Number(n.chapter) || 0;
   const f = sheet("إلى أي فصل وصلت؟");
   const t = el("p", "sub", n.title); t.dir = "auto"; f.append(t, el("p", "small", "كنت على الفصل " + c));
   const go = async ch => { back(); await applyChapter(n, ch); };
   const quick = el("div", "acts quick-ch");
-  [1, 2, 3, 4, 5].forEach(d => { const b = btn("btn", "", () => go(c + d), "الفصل " + (c + d)); b.append(Object.assign(el("b", "", "+" + d), {dir: "ltr"}),el("span", "small", String(c + d))); quick.appendChild(b); });
+  [1, 2, 3, 4, 5, 10, 15, 20, 30, 40].forEach(d => { const b = btn("btn", "", () => go(c + d), "الفصل " + (c + d)); b.append(Object.assign(el("b", "", "+" + d), {dir: "ltr"}),el("span", "small", String(c + d))); quick.appendChild(b); });
   f.appendChild(quick);
-  const chIn = document.createElement("input"); chIn.type = "number"; chIn.min = 0; chIn.inputMode = "numeric"; chIn.value = c + 6;
+  const chIn = document.createElement("input"); chIn.type = "number"; chIn.min = 0; chIn.inputMode = "numeric"; chIn.value = byHand ? c : c + 6; chIn.onfocus = () => chIn.select();
   const l1 = el("label", "f", "أو اكتب رقم آخر فصل قرأته"); l1.appendChild(chIn); f.appendChild(l1);
   const acts = el("div", "acts");
-  acts.append(btn("btn primary", "حفظ", () => { const v = parseInt(chIn.value); if (!(v >= 0)){ chIn.focus(); return; } go(v); }), btn("btn", "لم أقرأ", () => back()));
+  acts.append(btn("btn primary", "حفظ", () => { const v = parseInt(chIn.value); if (!(v >= 0)){ chIn.focus(); return; } go(v); }), btn("btn", byHand ? "إلغاء" : "لم أقرأ", () => back()));
   f.appendChild(acts);
 }
 function idsOf(n){ return new Set([...(n.links||[]), linkId(n.url), linkId(n.lastChapterUrl)].filter(Boolean)); }
@@ -529,7 +535,7 @@ function queueButtons(n, after){
 }
 
 /* ---------- novel page ---------- */
-let showAr = {}, trBusy = {};
+let showAr = {}, trBusy = {}, moreOpen = null; const openDesc = new Set();
 function detail(k){
   detailKey = k; const page = el("div", "page"); page.id = "page"; page.setAttribute("role", "dialog"); page.setAttribute("aria-modal", "true");
   pushLayer(page, () => { detailKey = null; }); drawDetail();
@@ -551,53 +557,56 @@ function drawDetail(){
   if (titleAr) ht.appendChild(el("p", "p-title-ar", titleAr));
   if (n.author) ht.appendChild(el("p", "sub", "المؤلف: " + n.author));
   if ((n.genres||[]).length){ const tg = el("div", "tags"); n.genres.forEach(g => tg.appendChild(el("span", "tag", g))); ht.appendChild(tg); }
-  const st = el("span", "badge s-" + n.status, STATUS[n.status]); st.style.alignSelf = "flex-start"; ht.appendChild(st);
+  const st = btn("badge s-" + n.status, STATUS[n.status] + " ▾", () => quickSheet(n), "تغيير الحالة والقوائم"); st.style.alignSelf = "flex-start"; ht.appendChild(st);
   if (n.rating > 0) ht.appendChild(el("span", "stars", "★".repeat(n.rating) + "☆".repeat(5 - n.rating)));
   head.appendChild(ht); w.appendChild(head);
   w.appendChild(progress(n));
-  const a = el("div", "acts");
-  a.append(btn("btn primary plus", "+1 فصل", () => bump(n, 1)), Object.assign(btn("btn minus", "−1", () => bump(n, -1), "تراجع فصل"), {dir: "ltr"}));
-  const cont = chapterLink(n), sites = sitesOf(n);
-  const link = (text, url) => { const l = el("a", "btn", text); l.href = url; l.target = "_blank"; l.rel = "noopener"; a.appendChild(readingLink(l, n)); };
-  if (cont && !passed(n) && !sites.some(s => s.url === cont)) link("أكمل القراءة", cont);
-  sites.forEach(s => link(s.label, s.url));
-  if (!sites.length) link("ابحث عنها", searchUrl(n.title));
-  a.appendChild(btn("btn", "تحديث من رابط", () => pasteSheet(n)));
+  const pace = paceLine(n); if (pace) w.appendChild(pace);
+  // one big way back into the novel, then what you do after reading; everything rare waits under «المزيد»
+  const cont = chapterLink(n), main = cont && !passed(n) ? cont : mainUrl(n), sites = sitesOf(n).filter(s => s.url !== main);
+  const link = (text, url, cls = "btn") => { const l = el("a", cls, text); l.href = url; l.target = "_blank"; l.rel = "noopener"; return readingLink(l, n); };
+  if (books.has(n.key)) w.appendChild(offlineSection(n));
+  w.appendChild(link(!sitesOf(n).length && !cont ? "ابحث عنها" : n.chapter ? "أكمل القراءة" : "ابدأ القراءة", main, "btn primary wide"));
+  const a = el("div", "acts row-3");
+  a.append(btn("btn", "+1 فصل", () => bump(n, 1)), Object.assign(btn("btn minus", "−1", () => bump(n, -1), "تراجع فصل"), {dir: "ltr"}), btn("btn", "🎤 تذكرة", () => recallSheet(n)));
   w.appendChild(a);
-  if (n.status !== "done" && n.status !== "dropped"){ const qa = el("div", "acts"); qa.append(...queueButtons(n)); w.appendChild(qa); }
-  w.appendChild(recallBox(n));
-  w.appendChild(offlineSection(n));
-  w.appendChild(catSection(n));
-  detailExtras(w, n);
-  // quick status change
-  const sr = el("div", "grid-opts"); ORDER.forEach(k => { const b = btn("shelf-toggle", STATUS[k], async () => { n.status = k; await save(n); }); b.setAttribute("aria-pressed", n.status === k); sr.appendChild(b); });
-  w.append(el("p", "h3", "الحالة"), sr);
-  // shelves
-  const sh = el("div", "grid-opts");
-  allShelves().forEach(s => { const on = (n.shelves||[]).includes(s); const b = btn("shelf-toggle", s, async () => { n.shelves = on ? n.shelves.filter(x => x !== s) : [...(n.shelves||[]), s]; await save(n); }); b.setAttribute("aria-pressed", on); sh.appendChild(b); });
-  sh.appendChild(btn("shelf-toggle", "+ قائمة جديدة", () => newShelfSheet(n)));
-  w.append(el("p", "h3", "القوائم"), sh);
+  sites.filter(s => s.site === "kol").forEach(s => w.appendChild(link(s.label, s.url)));
+  if (hasRecall(n) || n.alertEvery > 0) w.appendChild(recallBox(n));
   // description + translation
-  const dr = el("div", "p-top"); dr.appendChild(el("p", "h3", "الوصف"));
+  const dp = el("section", "panel"), dr = el("div", "panel-head"); dr.appendChild(el("h2", "", "الوصف")); dp.appendChild(dr);
   const ar = (!!showAr[n.key] || !n.desc) && !!descAr;
   if (descAr && n.desc){ const seg = el("div", "seg"); [["الأصل", false], ["العربية", true]].forEach(([lb, v]) => { const b = btn("", lb, () => { showAr[n.key] = v; drawDetail(); }); b.setAttribute("aria-pressed", ar === v); seg.appendChild(b); }); dr.appendChild(seg); }
-  w.appendChild(dr);
-  const body = el("p", "p-desc", ar ? descAr : (n.desc || "لا يوجد وصف لهذه الرواية.")); body.dir = ar || !n.desc ? "rtl" : "ltr"; w.appendChild(body);
+  const body = el("p", "p-desc", ar ? descAr : (n.desc || "لا يوجد وصف لهذه الرواية.")); body.dir = ar || !n.desc ? "rtl" : "ltr";
   // no description of its own: the catalog's (freewebnovel) one, when the novel is linked
-  if (!n.desc && !descAr && catFor(n)){ dr.remove(); body.replaceWith(descBlock(catFor(n).slug)); }
+  if (!n.desc && !descAr && catFor(n)){ dr.remove(); dp.appendChild(descBlock(catFor(n).slug)); }
+  else {
+    dp.appendChild(body);
+    if (body.textContent.length > 260 && !openDesc.has(n.key)){ body.classList.add("clamp"); const more = btn("link", "اقرأ الوصف كاملا", () => { openDesc.add(n.key); body.classList.remove("clamp"); more.remove(); }); dp.appendChild(more); }
+  }
   if (!descAr || !titleAr){
     const tr = el("div", "acts");
     const b = btn("btn", trBusy[n.key] ? "جارٍ الترجمة…" : "ترجمة الاسم والوصف", () => translate(n)); b.disabled = !!trBusy[n.key];
     const g = el("a", "btn", "ترجمة Google"); g.target = "_blank"; g.rel = "noopener";
     g.href = "https://translate.google.com/?sl=auto&tl=ar&op=translate&text=" + encodeURIComponent((n.title + "\n\n" + (n.desc||"")).slice(0, 4500));
-    tr.append(b, g); w.appendChild(tr);
+    tr.append(b, g); dp.appendChild(tr);
   }
-  if (n.note){ w.append(el("p", "h3", "ملاحظتي"), el("p", "sub", n.note)); }
+  w.appendChild(dp);
+  if (n.note){ const p = el("section", "panel"), h = el("div", "panel-head"); h.appendChild(el("h2", "", "ملاحظتي")); const t = el("p", "recall-text", n.note); t.dir = "auto"; p.append(h, t); w.appendChild(p); }
+  w.appendChild(similarSection(catFor(n) || {genres: n.genres, author: n.author, key: n.key}));
+  // the rest, one tap away; it stays open while you work in it
+  const more = el("details", "panel more-box"); more.open = moreOpen === n.key; more.addEventListener("toggle", () => { if (more.isConnected) moreOpen = more.open ? n.key : null; });
+  more.appendChild(el("summary", "", "المزيد"));
+  const ma = el("div", "acts"); ma.appendChild(btn("btn", "تحديث من رابط", () => pasteSheet(n)));
+  sites.filter(s => s.site !== "kol").forEach(s => ma.appendChild(link("صفحتها في " + s.label, s.url)));
+  if (n.status !== "done" && n.status !== "dropped") ma.append(...queueButtons(n));
+  more.appendChild(ma);
+  if (!books.has(n.key)) more.appendChild(offlineSection(n));
+  more.append(catSection(n), brokenLink(n));
   const info = [];
   if (n.source) info.push("مصدر الوصف والغلاف: " + n.source);
   if (n.createdAt) info.push("أضيفت " + ago(n.createdAt));
-  if (info.length) w.appendChild(el("p", "small", info.join(" · ")));
-  w.appendChild(similarSection(catFor(n) || {genres: n.genres, author: n.author, key: n.key}));
+  if (info.length) more.appendChild(el("p", "small", info.join(" · ")));
+  w.appendChild(more);
   page.scrollTop = keep;
 }
 
@@ -661,7 +670,7 @@ function editSheet(n){
     const rec = isNew ? {key: KEY(t), aliases: [], createdAt: Date.now(), genres: [], author: "", source: ""} : n;
     Object.assign(rec, {title: t, altTitle: alt.value.trim(), url: url.value.trim(), chapter: Math.max(0, parseInt(ch.value) || 0),
       total: Math.max(0, parseInt(tot.value) || 0), status: st.value, rating, note: note.value.trim(), shelves, desc: desc.value.trim(), deleted: false});
-    if (rec.total > 0 && rec.chapter >= rec.total && rec.status === "reading") rec.status = "done";
+    if (rec.status === "reading" && isFinished(rec, rec.chapter)) rec.status = "done";
     if (newCover){ await putCover(rec.key, newCover); coverUrls.set(rec.key, URL.createObjectURL(newCover)); rec.customCover = true; }
     back(); await save(rec); toast("تم الحفظ");
   });
@@ -738,7 +747,8 @@ function menuSheet(){
   const a3 = el("div", "acts"); a3.append(btn("btn", "استيراد ملف EPUB", () => { back(); pickBooks(null); }), btn("btn", "كيف أحصل عليه؟", () => { back(); setTimeout(helpSheet, 50); })); f.appendChild(a3);
   f.appendChild(el("p", "small", "ملف المزامنة ينقل تقدّمك فقط، لا الفصول المحفوظة."));
   f.appendChild(el("p", "section-title", "إضافة وتنظيم"));
-  const a2 = el("div", "acts"); a2.append(btn("btn", "إضافة عدة روايات", () => { back(); setTimeout(bulkSheet, 50); }), btn("btn", "إدارة القوائم", () => { back(); setTimeout(shelvesSheet, 50); }));
+  const a2 = el("div", "acts"); a2.append(btn("btn", "إضافة عدة روايات", () => { back(); setTimeout(bulkSheet, 50); }), btn("btn", "إدارة القوائم", () => { back(); setTimeout(shelvesSheet, 50); }),
+    btn("btn", "تحديد عدة روايات", () => { back(); setTimeout(() => { setTab("lib"); if (!sel) startSelect(null); }, 50); }));
   a2.appendChild(btn("btn", "الإحصاءات", () => { back(); setTimeout(statsSheet, 50); }));
   if (CAT){ const u = lib().filter(n => !catFor(n) && n.catSlug !== "-").length; if (u) a2.appendChild(btn("btn", "ربط بالفهرس (" + u + ")", () => { back(); setTimeout(unlinkedSheet, 50); })); }
   menuExtras(a2);
@@ -822,9 +832,7 @@ $("#tabLib").onclick = () => setTab("lib");
 $("#tabCat").onclick = () => setTab("cat");
 $("#sort").addEventListener("change", e => { view.sort = e.target.value; saveView(); render(); });
 $("#filterBtn").onclick = filterSheet;
-$("#selectBtn").onclick = () => { if (!sel) startSelect(null); };
 $("#menuBtn").onclick = menuSheet;
-$("#historyBtn").onclick = () => historySheet();
 $("#linkBtn").onclick = () => pasteSheet(null);
 $("#addBtn").onclick = () => editSheet(null);
 $("#fileIn").addEventListener("change", e => { const f = e.target.files[0]; e.target.value = ""; if (f) importFile(f); });
@@ -837,8 +845,8 @@ document.addEventListener("DOMContentLoaded", async () => {
   catch(e){ $("#list").innerHTML = ""; const x = el("div", "empty"); x.append(el("b", "", "تعذّر فتح التخزين"), el("span", "", "افتح التطبيق في متصفح Chrome عادي، لا في وضع التصفح الخفي.")); $("#list").appendChild(x); return; }
   view.status = lib().some(n => n.status === "reading") ? "reading" : "all"; // open on what you are reading
   setTab("lib");
-  const catReady = loadCatalog().then(() => { if (tab === "lib") render(); if (detailKey) drawDetail(); }).catch(() => {});
-  catReady.then(loadExtras).then(refreshIfStale).catch(() => {}).then(() => cloudSave()).catch(() => {});
+  const catReady = new Promise(r => setTimeout(r, 30)).then(() => loadCatalog()).then(() => { if (tab === "lib") render(); if (detailKey) drawDetail(); }).catch(() => {});
+  catReady.then(loadExtras).then(changed => { if (changed) render(); }).then(refreshIfStale).catch(() => {}).then(() => cloudSave()).catch(() => {});
   if (navigator.storage && navigator.storage.persist){ try { const p = await navigator.storage.persist(); meta.persisted = p; } catch(e) {} }
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
   // opened from Android's share menu: index.html?title=…&text=…&url=…
