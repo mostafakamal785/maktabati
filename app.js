@@ -270,8 +270,8 @@ function render(){
     const shown = (searching || view.status === "all" ? kept.slice() : base.filter(n => n.status === view.status)).sort(SORTS[view.sort] || SORTS.recent);
     if (!shown.length){ const e = el("div", "empty"); e.append(el("b", "", "لا نتائج"), el("span", "", "غيّر البحث أو الحالة أو القائمة.")); list.appendChild(e); }
     const plain = !view.q && !view.shelves.length && !view.genres.length && !view.cats.length && !sel;
-    if (plain && view.status === "all") list.append(noticesStrip(), recentStrip(), queueStrip());
-    if (plain && view.status === "reading") list.append(noticesStrip(), queueStrip());
+    // one tap back into the chapter comes before everything else, on the screen the app opens with
+    if (plain && ["all", "reading"].includes(view.status)) list.append(recentStrip(), noticesStrip(), queueStrip());
     const frag = document.createDocumentFragment(); shown.forEach(n => frag.appendChild(card(n))); list.appendChild(frag);
     if (plain && view.status !== "dropped") list.appendChild(btn("btn more", "ماذا أقرأ بعدها؟", nextPage));
   }

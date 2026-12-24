@@ -26,7 +26,7 @@ function applyFresh(d){
   Object.entries(d.items || {}).forEach(([slug, [latest, full]]) => { const it = catBy.slug.get(slug); if (it){ it.latest = Math.max(it.latest, latest); if (full) it.full = true; } });
   (d.new || []).forEach(([slug, title, author, latest, full, genres]) => {
     const old = catBy.slug.get(slug); if (old){ old.latest = Math.max(old.latest, latest); if (full) old.full = true; if (!old.genres.length) old.genres = genres || []; return; }
-    const it = {slug, title, author, latest, full: !!full, genres: genres || [], rank: CAT.items.length, key: KEY(roman(title)), akey: KEY(author)};
+    const it = {slug, title, author, latest, full: !!full, genres: genres || [], rank: CAT.items.length, unranked: true, key: KEY(roman(title)), akey: KEY(author)};
     it.ar = arBy.get(it.key) || null; it.arKey = it.ar ? KEY(it.ar[1]) : "";
     CAT.items.push([slug, title, author, latest, full, []]); catBy.slug.set(slug, it); if (!catBy.key.has(it.key)) catBy.key.set(it.key, it);
   });
@@ -317,7 +317,7 @@ function drawCatDetail(page, it){
   if (it.genres.length){ const tg = el("div", "tags"); it.genres.forEach(g => tg.appendChild(el("span", "tag", g))); ht.appendChild(tg); }
   const sl = shelfLine(it.slug); if (sl) ht.appendChild(sl);
   ht.appendChild(el("p", "sub", (it.latest ? "آخر فصل " + it.latest.toLocaleString("ar") + " · " : "") + (it.full ? "مكتملة" : "مستمرة")));
-  ht.appendChild(el("p", "small", "رقم " + (it.rank + 1).toLocaleString("ar") + " في الأكثر قراءة على novelping"));
+  if (!it.unranked) ht.appendChild(el("p", "small", "رقم " + (it.rank + 1).toLocaleString("ar") + " في الأكثر قراءة على novelping"));
   head.append(cv, ht); w.appendChild(head);
   const a = el("div", "acts"); const mine = inLibrary(it);
   if (mine) a.appendChild(btn("btn", "في مكتبتك ✓ افتحها", () => { back(); setTimeout(() => { setTab("lib"); detail(mine.key); }, 80); }));
