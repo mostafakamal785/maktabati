@@ -4,17 +4,14 @@
    warning when the reading site stops answering (catalog/site.json, checked daily by a GitHub Action). */
 
 /* ---------- your taste ---------- */
-// why a novel was left: {bad: [trait keys you disliked], good: [trait keys you liked], g: [general reasons], t}
-const WHY = [["start", "البداية لم تشدني"], ["slow", "بطيئة أو مكررة"], ["translation", "ترجمة سيئة"], ["wait", "أنتظر فصولا أكثر"], ["later", "ليست الآن"]];
-const NOT_TASTE = ["translation", "wait", "later"]; // these say nothing about what you like
-const cleanWhy = w => w && typeof w === "object" ? {bad: asList(w.bad).slice(0, 30), good: asList(w.good).slice(0, 30), g: asList(w.g).filter(x => WHY.some(y => y[0] === x)), t: asNum(w.t)} : null;
 // +1 kept, -1 left, null: says nothing yet
 function verdict(n){
   const ch = Number(n.chapter) || 0, w = n.why;
   if (n.status === "ignored") return null; // put out of sight, neither liked nor disliked
   if (n.status === "dropped"){
-    if (w && !w.bad.length && w.g.length && w.g.every(x => NOT_TASTE.includes(x))) return null;
-    return n.blocked || w && w.bad.length || ch < 100 ? -1 : -0.2;
+    const kind = w && (w.bad.length || w.g.some(k => (REASON.get(k) || {}).bt || (REASON.get(k) || {}).whole)); // you named a kind of novel, not a fault of this one
+    if (w && !kind && w.g.length) return w.g.every(x => NOT_TASTE.includes(x)) ? null : -0.3;
+    return n.blocked || kind ? -1 : !ch ? -0.5 : ch < 100 ? -1 : -0.2; // never started: you only passed on it
   }
   if (n.rating > 0 && n.rating <= 2) return -0.7;
   const star = n.rating >= 4 ? 0.3 : 0;
@@ -36,13 +33,13 @@ function itemTraits(c, genres = []){
 }
 const traits = n => itemTraits(catFor(n), n.genres || []);
 function tasteFrom(list){
-  const rows = list.map(n => { const w = n.status === "dropped" && n.why || {}; return {t: traits(n), v: verdict(n), bad: w.bad || [], good: w.good || []}; }).filter(r => r.v !== null || r.good.length), taste = new Map();
+  const rows = list.map(n => { const t = traits(n), w = whyTraits(n.status === "dropped" ? n.why : null, t); [...w.bad, ...w.good].forEach(k => { if (!t.has(k)) t.set(k, traitLabel(k)); }); return {t, v: verdict(n), bad: w.bad, good: w.good}; }).filter(r => r.v !== null || r.good.size), taste = new Map();
   if (rows.length < 12) return null; // too little to learn from
   const judged = rows.filter(r => r.v !== null), mean = judged.length ? judged.reduce((s, r) => s + r.v, 0) / judged.length : 0;
   rows.forEach(({t, v, bad, good}) => t.forEach((label, k) => {
     // what you said you liked counts for it even in a novel you left; when you said what was wrong, only that counts against it
-    const liked = good.includes(k); if (!liked && (v === null || bad.length && !bad.includes(k))) return;
-    const x = liked ? 1.3 : bad.length ? -1.5 : v, e = taste.get(k) || {sum: 0, n: 0, kept: 0}; e.sum += x - mean; e.n++; if (x > 0) e.kept++; taste.set(k, e);
+    const liked = good.has(k); if (!liked && (v === null || bad.size && !bad.has(k))) return;
+    const x = liked ? 1.3 : bad.size ? -1.5 : v, e = taste.get(k) || {sum: 0, n: 0, kept: 0}; e.sum += x - mean; e.n++; if (x > 0) e.kept++; taste.set(k, e);
   }));
   taste.forEach((e, k) => { if (e.n < 3) taste.delete(k); else e.w = e.sum / (e.n + 4); });
   return taste;
@@ -74,23 +71,7 @@ function tasteScorer(){
   };
 }
 
-/* ---------- why you left it ---------- */
-function whyChips(n, box, changed){
-  const w = cleanWhy(n.why) || {bad: [], good: [], g: [], t: 0}, seen = new Set(), chips = el("div", "chips wrap-chips"), general = el("div", "chips wrap-chips"), modes = el("div", "seg modes"); let mode = "bad";
-  const keep = async () => { n.why = w.bad.length || w.good.length || w.g.length ? {bad: [...w.bad], good: [...w.good], g: [...w.g], t: Date.now()} : null; await save(n, false); if (changed) changed(); };
-  const flip = (list, key) => { const i = list.indexOf(key); if (i < 0) list.push(key); else list.splice(i, 1); return i < 0; };
-  [["bad", "لم يعجبني"], ["good", "أعجبني"]].forEach(([m, label]) => { const b = btn("", label, () => { mode = m; [...modes.children].forEach(x => x.setAttribute("aria-pressed", x === b)); }); b.setAttribute("aria-pressed", mode === m); modes.appendChild(b); });
-  WHY.forEach(([k, label]) => { const b = btn("chip", label, () => { b.setAttribute("aria-pressed", flip(w.g, k)); return keep(); }); b.setAttribute("aria-pressed", w.g.includes(k)); general.appendChild(b); });
-  // the site's tags say more than its genres, so they come first
-  [...traits(n)].sort((a, b) => (b[0][0] === "t") - (a[0][0] === "t")).forEach(([k, label]) => {
-    if (seen.has(label) || seen.size >= 16) return; seen.add(label);
-    const show = () => { const m = w.bad.includes(k) ? "bad" : w.good.includes(k) ? "good" : ""; b.className = "chip" + (m ? " mark-" + m : ""); b.setAttribute("aria-pressed", !!m); b.setAttribute("aria-label", label + (m === "bad" ? "، لم يعجبني" : m ? "، أعجبني" : "")); };
-    // one thing is either liked or disliked, never both
-    const b = btn("chip", label, () => { const other = w[mode === "bad" ? "good" : "bad"], i = other.indexOf(k); if (i >= 0) other.splice(i, 1); flip(w[mode], k); show(); return keep(); }); show(); chips.appendChild(b);
-  });
-  if (seen.size) box.append(el("p", "section-title", "ما رأيك فيما فيها؟"), modes, chips);
-  box.append(el("p", "section-title", seen.size ? "أو سبب آخر لتركها" : "لماذا تركتها؟"), general);
-}
+/* ---------- the novels you left ---------- */
 // what brings a half-forgotten novel back: how far you got and when, its length, its description, and your own notes
 function remindBlock(n){
   const box = el("div", "f-body"), c = catFor(n), total = totalOf(n), kol = arFor(n), num = x => x.toLocaleString("ar");
@@ -117,12 +98,12 @@ function remindBlock(n){
 function whySheet(n){
   n = find(n.key) || n; const f = sheet(n.blocked ? "لماذا لم تعجبك؟" : "لماذا تركتها؟"); f.appendChild(el("p", "sub", iso(n.title))); whyChips(n, f); f.appendChild(btn("btn primary", "تم", () => back()));
 }
-const unexplained = () => lib().filter(n => n.status === "dropped" && !n.why);
+const unexplained = () => lib().filter(n => n.status === "dropped" && vague(n.why));
 // all the ones you left, one after another
 function whyRound(){
   const queue = unexplained(), f = sheet("علّمني ذوقك"), body = el("div", "f-body"), total = queue.length; let i = 0; f.appendChild(body);
   const paint = () => {
-    body.innerHTML = ""; const n = queue[i];
+    stopWhyMic(); body.innerHTML = ""; const n = queue[i];
     if (!n){ body.append(el("p", "sub", total ? "انتهت. تغيرت الاقتراحات بحسب ما اخترت." : "لا روايات متروكة بلا سبب."), btn("btn primary", "تم", () => back())); return; }
     const head = el("div", "why-head"), t = el("h3", "title", n.title), kol = arFor(n), titleAr = n.titleAr || (kol ? kol[1] : ""); t.dir = "auto";
     const big = catFor(n) ? npCoverBig(catFor(n).slug) : coverUrls.get(n.key) || n.coverUrl, cv = coverNode(n); if (big) cv.onclick = () => zoomCover(big);
@@ -130,7 +111,7 @@ function whyRound(){
     const about = remindBlock(n); body.appendChild(about); about.fill();
     // the box it belongs in, before asking why: one tap and on to the next
     const move = async k => { const was = n.status; if (k === was) return; n.status = k; await save(n); go(); toast("صارت «" + STATUS[k] + "»", "تراجع", async () => { n.status = was; await save(n); i = queue.indexOf(n); paint(); }); };
-    const go = () => { i++; paint(); f.parentNode.scrollTop = 0; }, place = el("div", "acts");
+    const go = () => { if (n.why && !n.why.v){ n.why = {...n.why, v: 2}; save(n, false); } i++; paint(); f.parentNode.scrollTop = 0; }, place = el("div", "acts");
     place.append(btn("btn", "متوقفة، سأرجع لها", () => move("paused")), btn("btn", "متجاهلة", () => move("ignored")));
     body.append(el("p", "section-title", "هل تركتها فعلا؟ أو انقلها"), place);
     const next = btn("btn primary", "تخطّ", go); whyChips(n, body, () => next.textContent = n.why ? "التالية" : "تخطّ");

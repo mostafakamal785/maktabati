@@ -45,8 +45,8 @@ function dislikeSheet(n){
 const dislikeBtn = (x, leave) => btn("btn", "👎 لم تعجبني", () => dislike(x, leave), "لم تعجبني، لا تظهرها ثانية");
 // what you said about it, in one line
 function whyLine(n){
-  const w = cleanWhy(n.why); if (!w) return "بلا سبب بعد"; const t = traits(n), name = k => t.get(k);
-  return [...w.bad.map(name), ...w.g.map(k => WHY.find(y => y[0] === k)[1])].filter(Boolean).join("، ") || "بلا سبب بعد";
+  const w = cleanWhy(n.why); if (!w) return "بلا سبب بعد"; 
+  return w.say || [...w.g.map(k => REASON.get(k).bad), ...w.bad.map(traitLabel)].filter(Boolean).join("، ") || "بلا سبب بعد";
 }
 function blockedSheet(){
   const f = sheet("روايات لم تعجبني"), box = el("div", "list-opt"); f.append(el("p", "small", "محجوبة عن كل القوائم. اضغط على الرواية لتغير السبب."), box);

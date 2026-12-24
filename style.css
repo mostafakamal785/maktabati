@@ -316,3 +316,5 @@ button.num{border:1px solid var(--line);background:var(--surface2);border-radius
 .chip.mark-bad[aria-pressed="true"]{background:none;border-color:var(--danger);color:var(--danger)}
 .chip.mark-bad::before{content:"✕ "}
 .chip.mark-good::before{content:"✓ "}
+.why-effect{margin:0;padding:10px 12px;border-radius:10px;background:var(--accent-soft);font-size:14px}
+.why-effect[hidden]{display:none}
