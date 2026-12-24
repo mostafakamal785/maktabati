@@ -118,7 +118,7 @@ function quickSheet(n){
   const f = sheet(n.title); f.querySelector("h2").dir = "auto";
   f.appendChild(el("p", "section-title", "الحالة"));
   const sg = el("div", "status-grid");
-  ORDER.forEach(k => { const b = btn("status-opt s-" + k, STATUS[k], async () => { if (n.status !== k){ n.status = k; await save(n); if (k === "paused") toast("صارت «" + STATUS[k] + "»", "اكتب أين وصلت", () => noteSheet(n)); else toast("صارت «" + STATUS[k] + "»"); } back(); }); b.setAttribute("aria-pressed", n.status === k); sg.appendChild(b); });
+  ORDER.forEach(k => { const b = btn("status-opt s-" + k, STATUS[k], async () => { if (n.status !== k){ n.status = k; await save(n); if (k === "paused") toast("صارت «" + STATUS[k] + "»", "اكتب أين وصلت", () => noteSheet(n)); else if (k === "dropped") toast("صارت «" + STATUS[k] + "»", "لماذا؟", () => whySheet(n)); else toast("صارت «" + STATUS[k] + "»"); } back(); }); b.setAttribute("aria-pressed", n.status === k); sg.appendChild(b); });
   f.appendChild(sg);
   f.appendChild(btn("btn", "🎤 ملاحظة جديدة", () => { back(); setTimeout(() => noteSheet(n), 80); }));
   f.appendChild(el("p", "section-title", "القوائم"));
@@ -576,6 +576,7 @@ function drawDetail(){
   a.append(btn("btn", "+1 فصل", () => bump(n, 1)), Object.assign(btn("btn minus", "−1", () => bump(n, -1), "تراجع فصل"), {dir: "ltr"}), btn("btn", "🎤 ملاحظة", () => noteSheet(n)));
   w.appendChild(a);
   sites.filter(s => s.site === "kol").forEach(s => w.appendChild(link(s.label, s.url)));
+  if (n.status === "dropped") w.appendChild(btn("btn", n.why ? "سبب تركها ✓" : "لماذا تركتها؟", () => whySheet(n)));
   w.appendChild(notesPanel(n));
   // description + translation
   const dp = el("section", "panel"), dr = el("div", "panel-head"); dr.appendChild(el("h2", "", "الوصف")); dp.appendChild(dr);

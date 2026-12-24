@@ -152,7 +152,9 @@ function descBlock(slug, onEmpty){
 /* ---------- «مقترحة لك»: catalog novels that share the genres you read most ---------- */
 // each library novel votes for its genres: more for what you read, finished or rated well, less for what you dropped
 function forYouScore(){
-  const w = new Map();
+  // enough kept and left to know your taste: tags, kind and lead count too, and what you left counts against
+  const byTaste = tasteScorer(); if (byTaste) return it => Math.max(0, byTaste(it));
+  const w = new Map(); // the old way, by genre alone, until there is enough to learn from
   lib().forEach(n => {
     const c = catFor(n); const gs = new Set([...(n.genres||[]), ...(c ? c.genres : [])].map(g => g.toLowerCase()));
     const v = n.status === "dropped" ? -0.5 : (n.status === "reading" || n.status === "done" ? 2 : 1) + (n.rating >= 4 ? 1 : 0);

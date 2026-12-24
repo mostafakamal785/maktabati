@@ -99,6 +99,9 @@ const TAG_AR = {"reincarnation": "تناسخ", "transmigration": "انتقال �
   "apocalypse": "نهاية العالم", "academy": "أكاديمية", "dungeons": "زنزانات", "evolution": "تطور", "virtual-reality": "واقع افتراضي", "survival": "نجاة", "dragons": "تنانين", "kingdom-building": "بناء مملكة", "territory-management": "إدارة إقليم", "sect-development": "بناء طائفة", "farming": "زراعة أرض",
   "harem-seeking-protagonist": "بطل يسعى للحريم", "clever-protagonist": "بطل ذكي", "ruthless-protagonist": "بطل بلا رحمة", "army-building": "بناء جيش",
   "harem": "حريم", "romantic-subplot": "رومانسية جانبية", "accelerated-growth": "نمو سريع", "slow-growth-at-start": "بداية بطيئة"};
+// the site's own genre names, where a reader needs them in Arabic
+const GENRE_AR = {"action": "أكشن", "adventure": "مغامرات", "adult": "محتوى للكبار", "smut": "إباحية", "mature": "محتوى ناضج", "ecchi": "إيحاءات", "harem": "حريم", "reverse harem": "حريم معكوس", "comedy": "كوميديا", "drama": "دراما", "fantasy": "فانتازيا", "romance": "رومانسية", "supernatural": "خوارق", "psychological": "نفسية", "tragedy": "مأساة", "mystery": "غموض", "horror": "رعب", "martial arts": "فنون قتالية", "xianxia": "شيانشيا", "xuanhuan": "شوانهوان", "wuxia": "ووشيا", "sci fi": "خيال علمي", "slice of life": "حياة يومية", "school life": "حياة مدرسية", "historical": "تاريخية", "game": "ألعاب", "video games": "ألعاب", "litrpg": "مستويات وإحصاءات", "reincarnation": "تناسخ", "mecha": "آليات", "sports": "رياضة", "military": "عسكرية", "war": "حرب", "urban": "مدينة حديثة", "eastern": "شرقية", "magic": "سحر", "isekai": "انتقال لعالم آخر", "fan fiction": "فانفيك", "josei": "للشابات", "seinen": "للشباب", "shounen": "للفتيان", "shoujo": "للفتيات", "yaoi": "ياوي", "yuri": "يوري"};
+const genreLabel = g => GENRE_AR[g.toLowerCase()] || g;
 const tagLabel = slug => TAG_AR[slug] || tagName(slug);
 // what a card shows under the title: its tags (webnovel's # line), or its genres when it has none
 function cardTags(it){

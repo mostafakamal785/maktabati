@@ -6,7 +6,7 @@ let TAGS = null, TREND = null, trendBy = new Map();
 const FILTER_KEYS = ["genres","notGenres","anyGenre","tags","notTags","state","min","max","arOnly","sort","cat","lead","origin","minRate"];
 ["notGenres","tags","notTags"].forEach(k => { if (!Array.isArray(cview[k])) cview[k] = []; });
 ["cat","lead","origin"].forEach(k => { if (typeof cview[k] !== "string") cview[k] = ""; }); cview.minRate = +cview.minRate || 0;
-cview.all = false; // the catalog opens on its front page
+cview.all = false; cview.onlyNew = ""; // the catalog opens on its front page
 cview.min = +cview.min || 0; cview.max = +cview.max || 0;
 
 async function loadExtra(name){
@@ -75,7 +75,7 @@ function triChip(label, value, inKey, outKey, after){
   b.setAttribute("aria-pressed", inc); return b;
 }
 function activeCount(){ return cview.genres.length + cview.notGenres.length + cview.tags.length + cview.notTags.length + (cview.state !== "all") + !!cview.min + !!cview.max + !!cview.arOnly + !!cview.origin + !!cview.minRate; }
-function clearFilters(){ Object.assign(cview, {genres: [], notGenres: [], anyGenre: false, tags: [], notTags: [], state: "all", min: 0, max: 0, arOnly: false, cat: "", lead: "", origin: "", minRate: 0}); }
+function clearFilters(){ Object.assign(cview, {genres: [], notGenres: [], anyGenre: false, tags: [], notTags: [], state: "all", min: 0, max: 0, arOnly: false, cat: "", lead: "", origin: "", minRate: 0, onlyNew: ""}); }
 
 function catFilterSheet(){
   const f = sheet("فلترة الفهرس"); const body = el("div", "f-body"); f.appendChild(body);
@@ -107,16 +107,15 @@ function catFilterSheet(){
     const list = el("div", "list-opt");
     (meta.presets || []).forEach(p => {
       const row = el("div", "h-row");
-      row.append(btn("h-info", p.name, () => { clearFilters(); FILTER_KEYS.forEach(k => { if (k in p.filters) cview[k] = p.filters[k]; }); reshow(); back(); }),
-        btn("btn danger", "حذف", async () => { await setMeta("presets", meta.presets.filter(x => x !== p)); paint(); }));
+      row.append(btn("h-info", p.name, () => { usePreset(p); back(); }),
+        btn("btn danger", "حذف", async () => { await dropPreset(p); paint(); }));
       list.appendChild(row);
     });
     body.appendChild(list);
     const name = document.createElement("input"); name.placeholder = "اسم للفلتر الحالي"; body.appendChild(name);
     const acts = el("div", "acts");
     acts.append(btn("btn", "احفظه", async () => { const v = name.value.trim(); if (!v){ name.focus(); return; }
-        const filters = {}; FILTER_KEYS.forEach(k => filters[k] = Array.isArray(cview[k]) ? [...cview[k]] : cview[k]);
-        await setMeta("presets", [...(meta.presets || []).filter(p => p.name !== v), {name: v, filters}]); paint(); }),
+        await keepPreset(v, filtersNow()); paint(); }),
       btn("btn", "امسح الفلترة", () => { clearFilters(); reshow(); paint(); }),
       btn("btn primary", "اعرض النتائج", () => back()));
     body.appendChild(acts);
@@ -152,12 +151,14 @@ function renderCatalog(){
     }));
     chips.appendChild(btn("chip list add", "امسح", () => { clearFilters(); reshow(); })); box.appendChild(chips);
   }
+  followBar(box);
 
   const q = KEY(cview.q); mineIdx = buildMine();
   if (isHome() || mode === "trending"){ if (mode === "trending") drawTrending(list); else drawHome(list); mineIdx = null; return; }
   const hidden = new Set(meta.discHide || []);
   let items = CAT.items.map(r => catBy.slug.get(r[0])).filter(it => !hidden.has(it.slug) && passes(it, q));
   if (cview.hideMine) items = items.filter(it => !inLibrary(it));
+  if (cview.onlyNew){ const p = (meta.presets || []).find(x => x.name === cview.onlyNew), fresh = new Set(p ? presetNews(p) || [] : []); items = items.filter(it => fresh.has(it)); }
   const trend = trendIndex();
   let note = (CLASS && !cview.cat && !q && mode === "all" ? "الفانفيك في فئته وحده · " : "") + "الفهرس من novelping.com · فصوله تحدّثت " + ago(Date.parse(chaptersAsOf()));
   if (mode === "rising"){
