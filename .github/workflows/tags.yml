@@ -1,7 +1,8 @@
 name: Update reading tags
 on:
   schedule:
-    - cron: "0 2 * * 2"   # every Tuesday 02:00 UTC
+    - cron: "0 1 * * *"   # every day: the newest novels of each tag, a few minutes
+    - cron: "0 14 * * 0"  # every Sunday: every page of every tag, about two hours
   workflow_dispatch: {}
 permissions:
   contents: write
@@ -15,11 +16,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: python catalog/tags.py
+      - run: python catalog/tags.py ${{ github.event.schedule == '0 14 * * 0' && ' ' || '--new' }}
       - run: python catalog/classify.py
       - name: Commit if it changed
         run: |
           git config user.name "catalog-bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add catalog/tags.json catalog/class.json
-          git diff --cached --quiet || { git commit -m "Update weekly reading tags" && git pull --rebase && git push; }
+          git diff --cached --quiet || { git commit -m "Update reading tags" && git pull --rebase && git push; }

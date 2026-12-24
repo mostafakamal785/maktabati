@@ -2,8 +2,9 @@
 Reads novelping's /sort/hot, whose novels the popular list behind catalog.json sometimes leaves out, then
 /sort/updates (robots.txt allows both), most recently updated novels first, and stops when
 STOP pages in a row bring nothing new, so a run after a few hours reads a few dozen pages at most.
-Output: {"updatedAt", "items": {slug: [latest, 1 if completed]}, "new": [[slug, title, author, latest, 1 if completed]]}
+Output: {"updatedAt", "items": {slug: [latest, 1 if completed]}, "new": [[slug, title, author, latest, 1 if completed, [genres]]], "genresAt"}
 "items" holds only novels ahead of catalog.json, "new" those it does not have yet; the weekly rebuild empties both.
+Once a day each genre's newest novels are read too, which gives the "new" ones their genres.
 A run cut short writes nothing: a half-read list would make the next run stop early and miss the rest.
 Usage: python catalog/fresh.py [max_pages]      (stdlib only)"""
 import datetime, html, json, os, re, sys, time, urllib.request
@@ -13,7 +14,9 @@ OUT = os.path.join(HERE, "fresh.json")
 URL = "https://novelping.com/sort/updates?page=%d"
 HOT = "https://novelping.com/sort/hot?page=%d"
 HOT_PAGES = 5
-UA = "maktabati-fresh/1.0 (personal reading-list app; every 6 hours)"
+GENRE = "https://novelping.com/novelping-genres/%s?sort=NEW&page=%d"
+GENRE_PAGES = 5
+UA = "maktabati-fresh/1.0 (personal reading-list app; every 3 hours)"
 STOP = 3
 MAX_PAGES = 400
 
@@ -46,6 +49,18 @@ def parse(page):
                     chapter_no(block), 1 if "label-full" in block[:600] else 0])
     return out
 
+disp = lambda g: re.sub(r"\s+", " ", g.replace("-", " ")).strip().title()   # as in build.py
+
+def add_genres(new):
+    """Read each genre newest first, going on only while its pages hold novels from new. True when the genres were found."""
+    genres = sorted(set(html.unescape(g) for g in re.findall(r'href="(?:https://novelping\.com)?/novelping-genres/([^"?]+)"', get(HOT % 1))))
+    for g in genres:
+        for p in range(1, GENRE_PAGES + 1):
+            hits = [r[0] for r in parse(get(GENRE % (urllib.request.quote(g, safe="&+-"), p))) if r[0] in new]
+            for s in hits: new[s][5] = sorted({*new[s][5], disp(g)})
+            if not hits: break
+    return bool(genres)
+
 def main(max_pages=MAX_PAGES):
     with open(os.path.join(HERE, "catalog.json"), encoding="utf-8") as f: base = {r[0]: (r[3], r[4]) for r in json.load(f)["items"]}
     try:
@@ -53,7 +68,7 @@ def main(max_pages=MAX_PAGES):
     except FileNotFoundError: prev = {"items": {}, "new": []}
     # what the weekly catalog has caught up with is dropped
     items = {s: v for s, v in prev["items"].items() if s in base and (v[0] > base[s][0] or v[1] > base[s][1])}
-    new = {r[0]: r for r in prev["new"] if r[0] not in base}
+    new = {r[0]: [*r[:5], r[5] if len(r) > 5 else []] for r in prev["new"] if r[0] not in base}
     def take(rows):
         changed = 0
         for slug, title, author, latest, full in rows:
@@ -61,7 +76,7 @@ def main(max_pages=MAX_PAGES):
                 was = items.get(slug, base[slug]); now = [max(latest, was[0]), max(full, was[1])]
                 if now != list(was): items[slug] = now; changed += 1
             else:
-                was = new.get(slug); row = [slug, title, author, max(latest, was[3] if was else 0), full]
+                was = new.get(slug); row = [slug, title, author, max(latest, was[3] if was else 0), full, was[5] if was else []]
                 if row != was: new[slug] = row; changed += 1
         return changed
 
@@ -73,7 +88,9 @@ def main(max_pages=MAX_PAGES):
             print("page", p, "could not be read, nothing written", flush=True); return 1
         quiet = 0 if take(rows) else quiet + 1
         if quiet >= STOP: break
-    data = {"source": "novelping.com", "updatedAt": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%MZ"),
+    now = datetime.datetime.now(datetime.timezone.utc); genres_at = prev.get("genresAt", "")
+    if new and genres_at != now.strftime("%Y-%m-%d") and add_genres(new): genres_at = now.strftime("%Y-%m-%d")
+    data = {"source": "novelping.com", "updatedAt": now.strftime("%Y-%m-%dT%H:%MZ"), "genresAt": genres_at,
             "items": items, "new": list(new.values())}
     with open(OUT + ".tmp", "w", encoding="utf-8") as f: json.dump(data, f, ensure_ascii=False, separators=(",", ":"))
     os.replace(OUT + ".tmp", OUT)

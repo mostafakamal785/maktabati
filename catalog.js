@@ -24,9 +24,9 @@ function indexCatalog(d){
 function applyFresh(d){
   if (!d || !CAT) return; FRESH = d; trendBy = new Map(); // a hot novel may be one of the new ones
   Object.entries(d.items || {}).forEach(([slug, [latest, full]]) => { const it = catBy.slug.get(slug); if (it){ it.latest = Math.max(it.latest, latest); if (full) it.full = true; } });
-  (d.new || []).forEach(([slug, title, author, latest, full]) => {
-    const old = catBy.slug.get(slug); if (old){ old.latest = Math.max(old.latest, latest); if (full) old.full = true; return; }
-    const it = {slug, title, author, latest, full: !!full, genres: [], rank: CAT.items.length, key: KEY(roman(title)), akey: KEY(author)};
+  (d.new || []).forEach(([slug, title, author, latest, full, genres]) => {
+    const old = catBy.slug.get(slug); if (old){ old.latest = Math.max(old.latest, latest); if (full) old.full = true; if (!old.genres.length) old.genres = genres || []; return; }
+    const it = {slug, title, author, latest, full: !!full, genres: genres || [], rank: CAT.items.length, key: KEY(roman(title)), akey: KEY(author)};
     it.ar = arBy.get(it.key) || null; it.arKey = it.ar ? KEY(it.ar[1]) : "";
     CAT.items.push([slug, title, author, latest, full, []]); catBy.slug.set(slug, it); if (!catBy.key.has(it.key)) catBy.key.set(it.key, it);
   });

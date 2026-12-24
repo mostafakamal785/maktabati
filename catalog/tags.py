@@ -1,5 +1,6 @@
 """Build tags.json from novelping tag lists (stdlib only, Python 3.12).
 Usage: python catalog/tags.py [max_pages] [--only slug,slug] [--minutes M]
+       python catalog/tags.py --new     each tag newest first, up to the first page that adds nothing (minutes, not hours)
 """
 import argparse, datetime, html, json, os, re, time, urllib.error, urllib.request
 
@@ -17,6 +18,7 @@ TAGS = [
     "harem-seeking-protagonist", "clever-protagonist", "ruthless-protagonist", "army-building",
 ]
 MAX_PAGES = 150
+NEW_PAGES = 10
 # these two decide the male / female lead shelves, so they are read to their last page
 TO_THE_END = {"male-protagonist", "female-protagonist"}
 BASE = "https://novelping.com"
@@ -81,6 +83,7 @@ def main():
     parser.add_argument("max_pages", nargs="?", type=int, default=MAX_PAGES)
     parser.add_argument("--only", help="comma-separated slugs from TAGS")
     parser.add_argument("--minutes", type=float, default=300)
+    parser.add_argument("--new", action="store_true")
     args = parser.parse_args()
     if args.max_pages < 1 or not 0 < args.minutes < float("inf"):
         parser.error("max_pages and minutes must be positive and finite")
@@ -101,6 +104,12 @@ def main():
     for tag in TAGS:
         if tag not in selected: continue
         if time.monotonic() >= deadline: break
+        if args.new:
+            for p in range(1, NEW_PAGES + 1):
+                rows = set(parse(get("/tag/%s?sort=NEW&page=%d" % (tag, p), deadline) or "")) - entries[tag]
+                if not rows: break
+                entries[tag] |= rows
+            continue
         found, complete = set(), False
         for p in range(1, (max(args.max_pages, 1000) if tag in TO_THE_END else args.max_pages) + 1):
             page = get("/tag/%s?page=%d" % (tag, p), deadline)
@@ -110,8 +119,7 @@ def main():
                 complete = p > 1
                 break
             found.update(rows)
-        else: complete = True
-        # An interrupted crawl may add discoveries, but must not drop unread pages.
+        # An interrupted crawl, or one that stopped at max_pages, may add discoveries, but must not drop unread pages.
         if found: entries[tag] = found if complete else entries[tag] | found
         print("tag", tag, len(entries[tag]), "novels", flush=True)
         saved = write(entries, names, previous_count) or saved

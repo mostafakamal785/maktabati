@@ -76,6 +76,9 @@ class Model:
 
 def main():
     cat = load("catalog.json"); det = load("details.json", {"items": {}, "genres": [], "langs": []}); tg = load("tags.json", {"items": {}, "tags": []})
+    # novels the full catalog does not have yet (fresh.py) get a shelf too
+    have, gi = {r[0] for r in cat["items"]}, {g: i for i, g in enumerate(cat["genres"])}
+    cat["items"] += [[*r[:5], [gi[g] for g in (r[5] if len(r) > 5 else []) if g in gi]] for r in load("fresh.json", {"new": []})["new"] if r[0] not in have]
     read = load("class_read.json", {"items": {}})["items"]; desc = {}
     for f in glob.glob(os.path.join(HERE, "desc", "*.json")): desc.update(json.load(open(f, encoding="utf-8")))
     rows = []

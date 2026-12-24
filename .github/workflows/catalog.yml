@@ -1,8 +1,8 @@
-# Rebuilds catalog/catalog.json from novelping browse pages once a week (and on demand from the Actions tab).
+# Rebuilds catalog/catalog.json from novelping browse pages twice a week (and on demand from the Actions tab).
 name: تحديث الفهرس
 on:
   schedule:
-    - cron: "0 3 * * 5"   # every Friday 03:00 UTC
+    - cron: "0 3 * * 2,5"   # Tuesday and Friday 03:00 UTC; fresh.json covers the days between
   workflow_dispatch: {}
 permissions:
   contents: write
