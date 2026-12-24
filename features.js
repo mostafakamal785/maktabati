@@ -103,7 +103,7 @@ function healthSheet(){
   const line = (a, b) => { const r = el("div", "opt"); r.append(el("span", "", a), el("span", "", b)); box.appendChild(r); };
   const box = el("div", "list-opt"); f.appendChild(box);
   const day = d => d ? String(d).slice(0, 10) : "لم يصل بعد";
-  line("الفهرس", day(CAT && CAT.updatedAt)); line("الرائج", day(TREND && TREND.updatedAt)); line("الوسوم", day(TAGS && TAGS.updatedAt)); line("التصنيف", day(CLASS && CLASS.updatedAt));
+  line("أرقام الفصول", chaptersAsOf() ? ago(Date.parse(chaptersAsOf())) : "لم تصل بعد"); line("الفهرس الكامل", day(CAT && CAT.updatedAt)); line("الرائج", day(TREND && TREND.updatedAt)); line("الوسوم", day(TAGS && TAGS.updatedAt)); line("التصنيف", day(CLASS && CLASS.updatedAt));
   line("آخر نسخة احتياطية", meta.lastExport ? ago(meta.lastExport) : "لا توجد");
   line("آخر استيراد", meta.lastImport ? ago(meta.lastImport) : "لا يوجد");
   line("الحماية من المسح التلقائي", meta.persisted ? "مفعّلة" : "غير مفعّلة");
@@ -146,18 +146,6 @@ function detailExtras(w, n){
     const rate = sum / 14;
     if (rate >= 1) box.appendChild(el("p", "small", "بوتيرتك في آخر أسبوعين (نحو " + Math.round(rate) + " فصلًا يوميًا) تلحق آخر فصل بعد " + Math.ceil(left / rate) + " يومًا، إن قرأتها وحدها."));
   }
-  // a note to yourself for coming back after a long break
-  box.appendChild(el("p", "h3", "أين كنت؟"));
-  const ta = document.createElement("textarea"); ta.rows = 2; ta.dir = "auto"; ta.value = n.recap || ""; ta.placeholder = "ما حدث، وأسماء الشخصيات، ولماذا توقفت";
-  const keep = btn("btn", "احفظ التذكرة", async () => { n.recap = ta.value.trim(); await save(n, false); toast("حُفظت"); }); keep.hidden = true;
-  ta.addEventListener("input", () => keep.hidden = ta.value.trim() === (n.recap || ""));
-  box.append(ta, keep);
-  if (catFor(n) && !catFor(n).full){
-    const sel = document.createElement("select");
-    [[0, "بلا تنبيه"], [10, "10 فصول"], [30, "30 فصلًا"], [50, "50 فصلًا"], [100, "100 فصل"]].forEach(([v, t]) => { const o = el("option", "", t); o.value = v; sel.appendChild(o); });
-    sel.value = n.alertEvery || 0; sel.onchange = async () => { n.alertEvery = +sel.value; await save(n, false); };
-    const l = el("label", "sort"); l.append(el("span", "", "نبّهني حين تتراكم"), sel); box.appendChild(l);
-  }
   // when the reading site is down or gone
   const d = el("details", "alt"); d.appendChild(el("summary", "", "الرابط لا يفتح؟"));
   const acts = el("div", "acts");
@@ -166,23 +154,12 @@ function detailExtras(w, n){
   d.appendChild(acts); box.appendChild(d);
   w.appendChild(box);
 }
-// novels that piled up the number of chapters you asked for
-function alertNotices(w){
-  const due = lib().filter(n => n.alertEvery > 0 && leftChapters(n) >= n.alertEvery);
-  if (!due.length) return;
-  const sig = due.map(n => n.key + ":" + Math.floor(leftChapters(n) / n.alertEvery)).sort().join("|");
-  if (meta.alertSig === sig) return;
-  const first = due[0];
-  w.appendChild(notice(due.length === 1 ? "تراكمت " + leftChapters(first) + " فصلًا في «" + iso(first.title) + "»" : "تراكم ما طلبته من الفصول في " + due.length + " روايات، منها «" + iso(first.title) + "»", "افتحها",
-    async () => { await setMeta("alertSig", sig); detail(first.key); }, async () => { await setMeta("alertSig", sig); render(); }));
-}
-
 /* ---------- keep the catalog fresh without opening its tab ---------- */
+let freshChecked = 0; // the small file of newest chapters is looked at every half hour
 async function refreshIfStale(){
-  if (!navigator.onLine || Date.now() - (meta.catChecked || 0) < 6 * 3600000) return;
-  await setMeta("catChecked", Date.now());
-  await loadCatalog(true);
-  render();
+  if (!navigator.onLine) return;
+  if (Date.now() - (meta.catChecked || 0) >= 6 * 3600000){ await setMeta("catChecked", Date.now()); await loadCatalog(true); render(); }
+  else if (Date.now() - freshChecked >= 1800000){ freshChecked = Date.now(); if (await loadFresh()) render(); }
 }
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && db) refreshIfStale().catch(() => {}); });
 

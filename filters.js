@@ -6,6 +6,7 @@ let TAGS = null, TREND = null, trendBy = new Map();
 const FILTER_KEYS = ["genres","notGenres","anyGenre","tags","notTags","state","min","max","arOnly","sort","cat","lead","origin","minRate"];
 ["notGenres","tags","notTags"].forEach(k => { if (!Array.isArray(cview[k])) cview[k] = []; });
 ["cat","lead","origin"].forEach(k => { if (typeof cview[k] !== "string") cview[k] = ""; }); cview.minRate = +cview.minRate || 0;
+cview.all = false; // the catalog opens on its front page
 cview.min = +cview.min || 0; cview.max = +cview.max || 0;
 
 async function loadExtra(name){
@@ -30,14 +31,14 @@ async function loadExtras(){
   return !!(tags || trend || cls);
 }
 function setTrend(d){ TREND = d; trendBy = new Map(); }
-// catalog slug -> the sites it is hot on, and its best place in any of them
+// catalog slug -> the sites it is hot on, its place in each, and the day it entered (from novelping when it is there)
 function trendIndex(){
   if (trendBy.size || !TREND || !CAT) return trendBy;
   Object.entries(TREND.sources || {}).forEach(([site, rows]) => rows.forEach((r, pos) => {
     const it = catBy.slug.get(r.slug) || catBy.key.get(KEY(roman(r.title))); if (!it) return;
-    const e = trendBy.get(it.slug) || {sites: [], pos: 999};
+    const e = trendBy.get(it.slug) || {sites: [], at: {}, d: r.d || ""};
     if (!e.sites.includes(site)) e.sites.push(site);
-    e.pos = Math.min(e.pos, pos); trendBy.set(it.slug, e);
+    if (!(site in e.at)) e.at[site] = pos; trendBy.set(it.slug, e);
   }));
   return trendBy;
 }
@@ -150,15 +151,13 @@ function renderCatalog(){
   }
 
   const q = KEY(cview.q); mineIdx = buildMine();
+  if (isHome() || mode === "trending"){ if (mode === "trending") drawTrending(list); else drawHome(list); mineIdx = null; return; }
   const hidden = new Set(meta.discHide || []);
   let items = CAT.items.map(r => catBy.slug.get(r[0])).filter(it => !hidden.has(it.slug) && passes(it, q));
   if (cview.hideMine) items = items.filter(it => !inLibrary(it));
   const trend = trendIndex();
-  let note = (CLASS && !cview.cat && !q && mode === "all" ? "الفانفيك في فئته وحده · " : "") + "الفهرس من novelping.com · آخر تحديث " + CAT.updatedAt.slice(0, 10);
-  if (mode === "trending"){
-    items = items.filter(it => trend.has(it.slug)).sort((a, b) => trend.get(b.slug).sites.length - trend.get(a.slug).sites.length || trend.get(a.slug).pos - trend.get(b.slug).pos);
-    note = TREND ? "الرائج في " + Object.keys(TREND.sources).join(" و") + " · " + TREND.updatedAt.slice(0, 10) : "لم تُجمع قوائم الرائج بعد.";
-  } else if (mode === "rising"){
+  let note = (CLASS && !cview.cat && !q && mode === "all" ? "الفانفيك في فئته وحده · " : "") + "الفهرس من novelping.com · فصوله تحدّثت " + ago(Date.parse(chaptersAsOf()));
+  if (mode === "rising"){
     const place = new Map((CAT.rising || []).map((s, i) => [s, i]));
     items = items.filter(it => place.has(it.slug)).sort((a, b) => place.get(a.slug) - place.get(b.slug));
     note = CAT.rising ? "أكثر ما تقدّم في ترتيب القراءة منذ التحديث السابق." : "تظهر بعد تحديثين للفهرس.";
@@ -172,7 +171,7 @@ function renderCatalog(){
   const frag = document.createDocumentFragment();
   items.slice(0, cview.shown).forEach(it => {
     const c = catCard(it); const t = trend.get(it.slug);
-    if (t) c.querySelector(".body").insertBefore(el("p", "small hot", "رائجة في " + t.sites.join("، ")), c.querySelector(".acts"));
+    if (t) c.querySelector(".body").insertBefore(el("p", "small hot", "رائجة في " + t.sites.map(s => TREND_NAMES[s] || s).join("، ")), c.querySelector(".acts"));
     swipeAway(c, "x", () => hideFromCatalog(it));
     frag.appendChild(c);
   });

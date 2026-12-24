@@ -1,7 +1,8 @@
-name: Update trending novels
+# Newest chapter numbers and the hot lists. GitHub may start a scheduled run some hours late.
+name: Update chapters and trending
 on:
   schedule:
-    - cron: "30 4 * * *"   # daily 04:30 UTC
+    - cron: "17 */6 * * *"   # every 6 hours
   workflow_dispatch: {}
 permissions:
   contents: write
@@ -9,17 +10,18 @@ concurrency: trending
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: python catalog/trending.py
+      - run: python catalog/fresh.py || echo "fresh.json kept as it was"
+      - run: python catalog/trending.py || echo "trending.json kept as it was"
       - run: python catalog/site.py   # is the reading site still at its address?
       - name: Commit if it changed
         run: |
           git config user.name "catalog-bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add catalog/trending.json catalog/site.json
-          git diff --cached --quiet || { git commit -m "Update daily trending novels" && git pull --rebase && git push; }
+          git add catalog/fresh.json catalog/trending.json catalog/site.json
+          git diff --cached --quiet || { git commit -m "Update chapters and trending" && git pull --rebase && git push; }

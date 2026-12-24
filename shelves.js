@@ -111,6 +111,7 @@ let shelfScroll = 0; // the row is drawn again after every tap; keep it where th
 function shelfBar(mode){
   const row = el("div", "chips"); row.addEventListener("scroll", () => shelfScroll = row.scrollLeft, {passive: true});
   const chip = (label, on, fn) => { const b = btn("chip list", label, () => { fn(); reshow(); }); b.setAttribute("aria-pressed", on); row.appendChild(b); };
+  chip("الرئيسية", isHome(), () => { clearFilters(); Object.assign(cview, {sort: "rank", all: false, q: ""}); $("#q").value = ""; });
   chip("🔥 رائج", mode === "trending", () => cview.sort = mode === "trending" ? "rank" : "trending");
   if (!CLASS) return row;
   [["m", "بطل"], ["f", "بطلة"]].forEach(([v, t]) => chip(t, cview.lead === v, () => cview.lead = cview.lead === v ? "" : v));

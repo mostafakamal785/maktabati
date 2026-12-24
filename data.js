@@ -5,7 +5,7 @@
    - records what changed in the reading history,
    and every record that enters the app (from storage or from a file) is cleaned first. */
 
-const STAMPED = ["title","altTitle","url","chapter","total","status","rating","note","shelves","titleAr","descAr","desc","deleted","customCover","links","lastChapterUrl","catSlug","queue","recap","alertEvery","hideRecent"];
+const STAMPED = ["title","altTitle","url","chapter","total","status","rating","note","shelves","titleAr","descAr","desc","deleted","customCover","links","lastChapterUrl","catSlug","queue","recap","recapAt","voices","alertEvery","hideRecent"];
 const snap = new Map(); // key -> the record as last read from or written to storage
 
 const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
@@ -25,6 +25,7 @@ function cleanRecord(r){
   ["desc","descAr"].forEach(f => { if (f in r) n[f] = asText(r[f], 20000); });
   ["url","lastChapterUrl"].forEach(f => { if (f in r) n[f] = isHttp(r[f]) ? r[f] : ""; });
   if ("coverUrl" in r) n.coverUrl = isHttp(r.coverUrl) || /^data:image\//.test(r.coverUrl) ? r.coverUrl : "";
+  if (n.coverUrl) n.coverUrl = n.coverUrl.replace("novelping.com/novel_200_89/", "novelping.com/novel_150_223/"); // the old strip was cropped
   n.chapter = Math.floor(asNum(r.chapter)); n.total = Math.floor(asNum(r.total));
   n.status = own(STATUS, r.status) ? r.status : "planned";
   n.rating = Math.min(5, Math.floor(asNum(r.rating)));
@@ -32,6 +33,8 @@ function cleanRecord(r){
   if ("links" in r) n.links = asList(r.links);
   n.createdAt = asNum(r.createdAt); n.updatedAt = asNum(r.updatedAt);
   ["lastReadAt","seenLatest","hideRecent","alertEvery"].forEach(f => { if (f in r) n[f] = asNum(r[f]); });
+  if ("recapAt" in r) n.recapAt = r.recapAt && asNum(r.recapAt.t) ? {ch: Math.floor(asNum(r.recapAt.ch)), t: asNum(r.recapAt.t)} : null;
+  if ("voices" in r) n.voices = (Array.isArray(r.voices) ? r.voices : []).filter(v => v && asNum(v.t)).map(v => ({t: asNum(v.t), sec: asNum(v.sec), ch: Math.floor(asNum(v.ch))}));
   if ("queue" in r) n.queue = Number.isFinite(r.queue) && r.queue ? r.queue : null;
   if ("catSlug" in r) n.catSlug = asText(r.catSlug, 300);
   if ("deleted" in r) n.deleted = !!r.deleted;
@@ -165,7 +168,7 @@ async function buildExport(){
   for (const n of lib()){ const b = await idb("covers", "readonly", s => s.get(n.key)); if (b) covers[n.key] = await blobToDataURL(b); }
   const translations = {}; Object.keys(meta).forEach(k => { if (k.startsWith("tr:")) translations[k] = meta[k]; });
   const positions = {}; if (typeof books !== "undefined") books.forEach((b, k) => { if (b.pos){ const c = b.toc.find(x => x.id === b.pos.id); if (c) positions[k] = {title: c.title, y: b.pos.y}; } });
-  return {app: "maktabati", kind: "sync", version: 2, exportedAt: Date.now(), novels: all, shelves: meta.shelves || [], covers,
+  return {app: "maktabati", kind: "sync", version: 2, exportedAt: Date.now(), novels: all, shelves: meta.shelves || [], covers, voices: await exportVoices(),
     state: {readLog: meta.readLog || {}, history: meta.history || [], discHide: meta.discHide || [], presets: meta.presets || [], viewed: meta.viewed || [], translations, positions}};
 }
 async function exportSync(){
@@ -237,6 +240,7 @@ async function applyImport(plan){
         await putCover(k, await (await fetch(c)).blob());
     } catch(err){ badCovers++; }
   }
+  await importVoices(plan, d.voices);
   if (Array.isArray(d.shelves)) await setMeta("shelves", [...new Set([...(meta.shelves || []), ...asList(d.shelves)])]);
   await importState(d.state);
   await setMeta("lastImport", Date.now()); await loadAll(); render(); announce();

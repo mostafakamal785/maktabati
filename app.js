@@ -111,8 +111,9 @@ function quickSheet(n){
   const f = sheet(n.title); f.querySelector("h2").dir = "auto";
   f.appendChild(el("p", "section-title", "الحالة"));
   const sg = el("div", "status-grid");
-  ORDER.forEach(k => { const b = btn("status-opt s-" + k, STATUS[k], async () => { if (n.status !== k){ n.status = k; await save(n); toast("صارت «" + STATUS[k] + "»"); } back(); }); b.setAttribute("aria-pressed", n.status === k); sg.appendChild(b); });
+  ORDER.forEach(k => { const b = btn("status-opt s-" + k, STATUS[k], async () => { if (n.status !== k){ n.status = k; await save(n); if (k === "paused") toast("صارت «" + STATUS[k] + "»", "احك أين وصلت", () => recallSheet(n)); else toast("صارت «" + STATUS[k] + "»"); } back(); }); b.setAttribute("aria-pressed", n.status === k); sg.appendChild(b); });
   f.appendChild(sg);
+  f.appendChild(btn("btn", "🎤 احك أين وصلت", () => { back(); setTimeout(() => recallSheet(n), 80); }));
   f.appendChild(el("p", "section-title", "القوائم"));
   const lg = el("div", "grid-opts");
   const paint = () => { lg.innerHTML = "";
@@ -333,6 +334,7 @@ function card(n){
   const fresh = newChapters(n); if (fresh) m.appendChild(el("span", "new-ch", "+" + fresh + " جديد"));
   const left = n.status === "reading" ? leftChapters(n) : 0; if (left) m.appendChild(el("span", "", "متبقٍ " + left + " فصل"));
   const arabic = sitesOf(n).find(s => s.site === "kol"); if (arabic){ const l = el("a", "ar-link", "عربي حتى " + arFor(n)[5]); l.href = arabic.url; l.target = "_blank"; l.rel = "noopener"; m.appendChild(readingLink(l, n)); }
+  if (hasRecall(n)) m.appendChild(btn("recall-mark", "📝 تذكرتي", () => recallSheet(n)));
   if (n.rating > 0) m.appendChild(el("span", "stars", "★".repeat(n.rating) + "☆".repeat(5 - n.rating)));
   (n.shelves||[]).slice(0, 3).forEach(s => m.appendChild(el("span", "tag shelf", s)));
   if (n.lastReadAt || n.updatedAt) m.appendChild(el("span", "", "آخر تحديث " + ago(n.lastReadAt || n.updatedAt)));
@@ -563,6 +565,7 @@ function drawDetail(){
   a.appendChild(btn("btn", "تحديث من رابط", () => pasteSheet(n)));
   w.appendChild(a);
   if (n.status !== "done" && n.status !== "dropped"){ const qa = el("div", "acts"); qa.append(...queueButtons(n)); w.appendChild(qa); }
+  w.appendChild(recallBox(n));
   w.appendChild(offlineSection(n));
   w.appendChild(catSection(n));
   detailExtras(w, n);

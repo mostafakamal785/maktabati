@@ -1,22 +1,46 @@
 "use strict";
-/* «الفهرس»: browse novels from novelping (catalog/catalog.json, rebuilt weekly by a GitHub Action).
+/* «الفهرس»: browse novels from novelping (catalog/catalog.json, rebuilt weekly by a GitHub Action,
+   with fresh.json on top).
    Nothing from here enters «مكتبتي» unless you press «أضف». Also feeds the «فصول جديدة» badge in the library. */
 
-let CAT = null, catBy = {slug: new Map(), key: new Map()}, tab = "lib";
+let FRESH = null, CAT = null, catBy = {slug: new Map(), key: new Map()}, tab = "lib";
 let cview = {q: "", genres: [], sort: "rank", state: "all", hideMine: true, shown: 40};
 try { Object.assign(cview, JSON.parse(localStorage.getItem("cview") || "{}"), {q: "", shown: 40}); } catch(e) {}
 const saveCview = () => { try { localStorage.setItem("cview", JSON.stringify({...cview, q: ""})); } catch(e) {} };
-const npCover = slug => "https://images.novelping.com/novel_200_89/" + slug + ".jpg";
+const npCover = slug => "https://images.novelping.com/novel_150_223/" + slug + ".jpg";
 const npCoverBig = slug => "https://images.novelping.com/novel/" + slug + ".jpg";
 
 // novelping writes "Super Gene Ⅱ" with one Roman-numeral character; your library has "Super Gene II"
 const ROMAN = ["", "i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x", "xi", "xii"];
 const roman = t => (t || "").replace(/[\u2160-\u216B]/g, c => " " + ROMAN[c.charCodeAt(0) - 0x215F] + " ").replace(/[\u2170-\u217B]/g, c => " " + ROMAN[c.charCodeAt(0) - 0x216F] + " ");
 function indexCatalog(d){
-  CAT = d; catBy = {slug: new Map(), key: new Map()};
+  CAT = {...d, items: d.items.slice()}; catBy = {slug: new Map(), key: new Map()};
   d.items.forEach((r, i) => { const it = {slug: r[0], title: r[1], author: r[2], latest: r[3], full: !!r[4], genres: r[5].map(g => d.genres[g]), rank: i, key: KEY(roman(r[1])), akey: KEY(r[2])};
     catBy.slug.set(it.slug, it); if (!catBy.key.has(it.key)) catBy.key.set(it.key, it); });
+  applyFresh(FRESH || meta.fresh);
 }
+/* ---------- fresh.json: chapter numbers and novels newer than the weekly catalog, collected every few hours ---------- */
+
+function applyFresh(d){
+  if (!d || !CAT) return; FRESH = d; trendBy = new Map(); // a hot novel may be one of the new ones
+  Object.entries(d.items || {}).forEach(([slug, [latest, full]]) => { const it = catBy.slug.get(slug); if (it){ it.latest = Math.max(it.latest, latest); if (full) it.full = true; } });
+  (d.new || []).forEach(([slug, title, author, latest, full]) => {
+    const old = catBy.slug.get(slug); if (old){ old.latest = Math.max(old.latest, latest); if (full) old.full = true; return; }
+    const it = {slug, title, author, latest, full: !!full, genres: [], rank: CAT.items.length, key: KEY(roman(title)), akey: KEY(author)};
+    it.ar = arBy.get(it.key) || null; it.arKey = it.ar ? KEY(it.ar[1]) : "";
+    CAT.items.push([slug, title, author, latest, full, []]); catBy.slug.set(slug, it); if (!catBy.key.has(it.key)) catBy.key.set(it.key, it);
+  });
+}
+// true when newer numbers arrived
+async function loadFresh(){
+  try {
+    const r = await fetch("catalog/fresh.json", {cache: "no-cache"}); if (!r.ok) return false;
+    const d = await r.json(); if (!d.updatedAt || (FRESH && FRESH.updatedAt === d.updatedAt)) return false;
+    await setMeta("fresh", d); applyFresh(d); return true;
+  } catch(e) { return false; } // offline: keep the saved copy
+}
+// when the chapter numbers were last read from the site
+const chaptersAsOf = () => [CAT && CAT.updatedAt, FRESH && FRESH.updatedAt].filter(Boolean).sort().pop() || "";
 // a library novel's catalog entry: by its saved links, its slug, or its name
 function catFor(n){
   if (!CAT) return null;
@@ -52,6 +76,7 @@ async function loadCatalog(refresh){
     if (r.ok){ const d = await r.json(); if (!CAT || d.updatedAt !== CAT.updatedAt){ indexCatalog(d); await setMeta("catalog", d); } }
   } catch(e) { /* offline: keep the saved copy */ }
   if (!CAT) return;
+  if (refresh || !FRESH) await loadFresh();
   await loadArabic(refresh);
   // first sight of a novel in the catalog sets the baseline, so only later releases count as new
   const fresh = lib().filter(n => (!(n.seenLatest > 0) || n.seenFull == null) && catFor(n));
@@ -144,7 +169,7 @@ function forYouScore(){
 function catSection(n){
   const box = el("div", "cat-link"); if (!CAT) return box;
   const c = catFor(n);
-  const p = el("p", "small", c ? "في الفهرس: " + c.title + " · آخر فصل " + (c.latest || "؟") + " · " + (c.full ? "مكتملة" : "مستمرة")
+  const p = el("p", "small", c ? "في الفهرس: " + c.title + " · آخر فصل " + (c.latest || "؟") + " · " + (c.full ? "مكتملة" : "مستمرة") + " · فُحص " + ago(Date.parse(chaptersAsOf()))
     : "غير مربوطة بالفهرس، فلا يظهر لها عدد الفصول ولا الفصول الجديدة."); p.dir = "auto";
   box.append(p, btn("btn", c ? "تغيير الربط" : "اربطها بالفهرس", () => linkCatSheet(n)));
   const a = arFor(n); if (a){ const wrap = el("div"); wrap.append(box, arLine(a)); return wrap; }
@@ -227,11 +252,12 @@ function catCard(it, after){
 let disc = {genre: "", min: 0, state: "all"}, discSeen = new Set(), discShown = [];
 try { Object.assign(disc, JSON.parse(localStorage.getItem("disc") || "{}")); } catch(e) {}
 // novels not in your library that pass the filters; the 300 that fit your taste best (most read when unknown)
-function discPool(){
-  mineIdx = buildMine(); const sc = forYouScore();
+const discPool = () => discPoolFor(it => (!disc.genre || it.genres.includes(disc.genre)) && it.latest >= disc.min && (disc.state === "all" || (disc.state === "full") === it.full));
+function discPoolFor(ok){
+  const keep = mineIdx; mineIdx = buildMine(); const sc = forYouScore();
   const hide = new Set(meta.discHide || []);
-  const items = [...catBy.slug.values()].filter(it => !inLibrary(it) && !hide.has(it.slug) && (!disc.genre || it.genres.includes(disc.genre)) && it.latest >= disc.min && (disc.state === "all" || (disc.state === "full") === it.full));
-  mineIdx = null;
+  const items = [...catBy.slug.values()].filter(it => !inLibrary(it) && !hide.has(it.slug) && ok(it));
+  mineIdx = keep;
   return items.sort((a, b) => sc(b) - sc(a) || a.rank - b.rank).slice(0, 300);
 }
 // random picks that do not repeat until the whole pool has been shown

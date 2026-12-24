@@ -39,7 +39,8 @@ def judge(old, state, final, page, slugs, today):
     tpl = template(final, page, slugs) if state == "up" else ""
     host = lambda u: (urllib.parse.urlsplit(u).hostname or "").removeprefix("www.")
     if tpl and host(final) == host(URL): return {"ok": True, "since": old.get("since", today) if old.get("ok") else today, "bad": 0}
-    bad = old.get("bad", 0) + 1; new = {"ok": bad < 2 and old.get("ok", True), "since": old.get("since", today) if old.get("bad") else today, "bad": bad}
+    if old.get("bad") and old.get("day") == today and not tpl: return None     # several runs a day count as one bad day
+    bad = old.get("bad", 0) + 1; new = {"ok": bad < 2 and old.get("ok", True), "since": old.get("since", today) if old.get("bad") else today, "bad": bad, "day": today}
     if tpl: new.update(ok=False, movedTo=tpl)     # it answered from a new address: no need to wait a second day
     return new
 

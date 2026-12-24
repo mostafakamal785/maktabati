@@ -1,6 +1,6 @@
 // Offline support: the app shell is cached on install; fonts are cached the first time they load.
-const VERSION = "maktabati-v15";
-const SHELL = ["./", "index.html", "style.css", "app.js", "data.js", "catalog.js", "shelves.js", "filters.js", "features.js", "suggest.js", "backup.js", "reader.js", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png"];
+const VERSION = "maktabati-v16";
+const SHELL = ["./", "index.html", "style.css", "app.js", "data.js", "catalog.js", "shelves.js", "filters.js", "features.js", "recall.js", "home.js", "suggest.js", "backup.js", "reader.js", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png"];
 const WAIT = 4000; // on a weak network, fall back to the saved copy after this long
 
 self.addEventListener("install", e => {
