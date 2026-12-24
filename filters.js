@@ -155,7 +155,7 @@ function renderCatalog(){
 
   const q = KEY(cview.q); mineIdx = buildMine();
   if (isHome() || mode === "trending"){ if (mode === "trending") drawTrending(list); else drawHome(list); mineIdx = null; return; }
-  const hidden = new Set(meta.discHide || []);
+  const hidden = hiddenSet();
   let items = CAT.items.map(r => catBy.slug.get(r[0])).filter(it => !hidden.has(it.slug) && passes(it, q));
   if (cview.hideMine) items = items.filter(it => !inLibrary(it));
   if (cview.onlyNew){ const p = (meta.presets || []).find(x => x.name === cview.onlyNew), fresh = new Set(p ? presetNews(p) || [] : []); items = items.filter(it => fresh.has(it)); }
@@ -197,7 +197,7 @@ function weighing(){
 function similarTo(base, count = 8){
   if (!CAT) return [];
   const w = weighing(), genres = new Set(base.genres || []), tags = new Set(base.slug ? tagsOf(base.slug) : []);
-  const author = KEY(base.author || ""), hidden = new Set(meta.discHide || []);
+  const author = KEY(base.author || ""), hidden = hiddenSet();
   const out = [], mine = classOf(base.slug);
   catBy.slug.forEach(it => {
     if (it.slug === base.slug || hidden.has(it.slug) || (base.key && it.key === base.key)) return;
@@ -222,8 +222,8 @@ function similarSection(base){
   if (!base || !CAT) return box;
   const fill = () => {
     box.innerHTML = ""; mineIdx = buildMine();
-    const id = base.slug || base.key;
-    const items = lastSimilar.id === id && lastSimilar.cat === CAT && lastSimilar.tags === TAGS ? lastSimilar.items : similarTo(base);
+    const id = base.slug || base.key, gone = hiddenSet();
+    const items = lastSimilar.id === id && lastSimilar.cat === CAT && lastSimilar.tags === TAGS ? lastSimilar.items.filter(it => !gone.has(it.slug)) : similarTo(base);
     lastSimilar = {id, cat: CAT, tags: TAGS, items};
     if (items.length){
       const p = panel("روايات مشابهة"); items.forEach(it => p.appendChild(pickRow(it, () => fill()))); box.appendChild(p);

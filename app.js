@@ -2,8 +2,8 @@
 /* مكتبتي: a personal web-novel library that lives on the device (IndexedDB).
    No server and no account. Devices sync by exporting a file on one and importing it on the other. */
 
-const STATUS = {reading:"أقرأ الآن", planned:"أنوي قراءتها", paused:"متوقفة", done:"مكتملة", dropped:"تركتها"};
-const ORDER = ["reading","planned","paused","done","dropped"];
+const STATUS = {reading:"أقرأ الآن", planned:"أنوي قراءتها", paused:"متوقفة", done:"مكتملة", dropped:"تركتها", ignored:"متجاهلة"};
+const ORDER = ["reading","planned","paused","done","dropped","ignored"];
 const PROGRESS_FIELDS = ["title","altTitle","url","chapter","total","status","rating","note","shelves","titleAr","descAr","deleted","customCover","links","lastChapterUrl","lastReadAt","seenLatest","catSlug","seenFull","queue"];
 const CATALOG_FIELDS = ["desc","genres","author","source","coverUrl"];
 const $ = s => document.querySelector(s);
@@ -55,7 +55,7 @@ const lib = () => all.filter(n => !n.deleted);
 const find = k => k ? all.find(n => n.key === k || (n.aliases||[]).includes(k)) : null;
 
 async function save(n, touch = true){
-  if (n.queue && (n.status === "done" || n.status === "dropped")) n.queue = null; // finished or left: nothing to read next
+  if (n.queue && ["done","dropped","ignored"].includes(n.status)) n.queue = null; // finished or left: nothing to read next
   if (touch) n.updatedAt = Date.now();
   await putNovels([n]);
   const i = all.findIndex(x => x.key === n.key); if (i >= 0) all[i] = n; else all.push(n);
@@ -98,8 +98,8 @@ function zoomCover(src){
   const im = document.createElement("img"); im.src = src; im.alt = ""; z.appendChild(im);
   z.onclick = back; pushLayer(z);
 }
-function allShelves(){ const s = new Set(meta.shelves || []); lib().forEach(n => (n.shelves||[]).forEach(x => s.add(x))); return [...s].sort((a, b) => a.localeCompare(b, "ar")); }
-function allGenres(){ const s = new Map(); lib().forEach(n => (n.genres||[]).forEach(g => s.set(g, (s.get(g)||0) + 1))); return [...s].sort((a, b) => b[1] - a[1]); }
+function allShelves(){ const s = new Set(meta.shelves || []); visible().forEach(n => (n.shelves||[]).forEach(x => s.add(x))); return [...s].sort((a, b) => a.localeCompare(b, "ar")); }
+function allGenres(){ const s = new Map(); visible().forEach(n => (n.genres||[]).forEach(g => s.set(g, (s.get(g)||0) + 1))); return [...s].sort((a, b) => b[1] - a[1]); }
 
 /* ---------- layers: novel page and sheets close with the phone's back button ---------- */
 const layers = [];
@@ -120,6 +120,7 @@ function quickSheet(n){
   const sg = el("div", "status-grid");
   ORDER.forEach(k => { const b = btn("status-opt s-" + k, STATUS[k], async () => { if (n.status !== k){ n.status = k; await save(n); if (k === "paused") toast("صارت «" + STATUS[k] + "»", "اكتب أين وصلت", () => noteSheet(n)); else if (k === "dropped") toast("صارت «" + STATUS[k] + "»", "لماذا؟", () => whySheet(n)); else toast("صارت «" + STATUS[k] + "»"); } back(); }); b.setAttribute("aria-pressed", n.status === k); sg.appendChild(b); });
   f.appendChild(sg);
+  if (!n.blocked) f.appendChild(btn("btn", "👎 لم تعجبني، لا تظهرها ثانية", () => dislike(n, true)));
   f.appendChild(btn("btn", "🎤 ملاحظة جديدة", () => { back(); setTimeout(() => noteSheet(n), 80); }));
   f.appendChild(el("p", "section-title", "القوائم"));
   const lg = el("div", "grid-opts");
@@ -127,7 +128,7 @@ function quickSheet(n){
     allShelves().forEach(s => { const on = (n.shelves||[]).includes(s); const b = btn("shelf-toggle", s, async () => { n.shelves = on ? n.shelves.filter(x => x !== s) : [...(n.shelves||[]), s]; await save(n); paint(); }); b.setAttribute("aria-pressed", on); lg.appendChild(b); });
     lg.appendChild(btn("shelf-toggle", "+ قائمة جديدة", () => newShelfSheet(n, paint))); };
   paint(); f.appendChild(lg);
-  if (n.status !== "done" && n.status !== "dropped"){ f.appendChild(el("p", "section-title", "التالي في القراءة")); const qa = el("div", "acts"); qa.append(...queueButtons(n, () => back())); f.appendChild(qa); }
+  if (!["done","dropped","ignored"].includes(n.status)){ f.appendChild(el("p", "section-title", "التالي في القراءة")); const qa = el("div", "acts"); qa.append(...queueButtons(n, () => back())); f.appendChild(qa); }
   const acts = el("div", "acts"); acts.append(btn("btn", "صفحة الرواية", () => { back(); setTimeout(() => detail(n.key), 60); }), btn("btn", "تعديل", () => { back(); setTimeout(() => editSheet(n), 60); }));
   f.appendChild(acts);
 }
@@ -210,7 +211,8 @@ async function bump(n, d){
   const was = Number(n.chapter) || 0;
   const before = {chapter: n.chapter, status: n.status, queue: n.queue, lastReadAt: n.lastReadAt};
   n.chapter = Math.max(0, was + d); logRead(n.chapter - was);
-  if (d > 0 && isFinished(n, n.chapter)) n.status = "done";
+  if (n.status === "ignored"); // stays where you put it
+  else if (d > 0 && isFinished(n, n.chapter)) n.status = "done";
   else if (d > 0 && n.status !== "reading" && n.status !== "done") n.status = "reading";
   n.lastReadAt = Date.now(); markSeen(n); if (d > 0) n.queue = null;
   await save(n);
@@ -221,12 +223,14 @@ async function bump(n, d){
 /* ---------- library list ---------- */
 function filtered(skipStatus){
   const q = view.q.trim(), words = wordsOf(q);
-  return lib().filter(n => {
+  return visible().filter(n => {
     if (!skipStatus && !q && view.status !== "all" && n.status !== view.status) return false;
     if (view.shelves.length && !view.shelves.every(s => (n.shelves||[]).includes(s))) return false;
     if (view.cats.length && !view.cats.includes(classOfNovel(n).cat || "x")) return false;
     if (view.genres.length && !view.genres.some(g => (n.genres||[]).includes(g))) return false;
-    if (q){ const hay = [n.title, n.altTitle, n.titleAr, n.desc, n.descAr, n.author, n.note, (n.genres||[]).join(" "), (n.shelves||[]).join(" "), (arFor(n) || [])[1], ...liveNotes(n).map(x => x.text)].join(" "); if (!hasWords(hay, words)) return false; }
+    if (q){ const hay = [n.title, n.altTitle, n.titleAr, n.desc, n.descAr, n.author, n.note, (n.genres||[]).join(" "), (n.shelves||[]).join(" "), (arFor(n) || [])[1], ...liveNotes(n).map(x => x.text)].join(" "); if (!hasWords(hay, words)) return false;
+      // an ignored novel turns up only when you look for it by name
+      if (n.status === "ignored" && !hasWords([n.title, n.altTitle, n.titleAr].join(" "), words)) return false; }
     return true;
   });
 }
@@ -243,20 +247,20 @@ function render(){
   if (tab === "cat"){ renderCatalog(); if (detailKey) drawDetail(); return; }
   const base = filtered(true);
   const chips = $("#statusChips"); chips.innerHTML = "";
-  const searching = !!view.q.trim(), kept = searching ? base : base.filter(n => n.status !== "dropped");
+  const searching = !!view.q.trim(), kept = searching ? base : base.filter(n => !["dropped","ignored"].includes(n.status));
   [...ORDER.slice(0, 1).map(k => [k, STATUS[k], base.filter(n => n.status === k).length]), ["all", "الكل", kept.length], ...ORDER.slice(1).map(k => [k, STATUS[k], base.filter(n => n.status === k).length])].forEach(([k, label, c]) => {
     if (k !== "all" && !c && view.status !== k) return;
     const b = btn("chip", label + " " + c, () => { view.status = k; if (searching && k !== "all"){ view.q = ""; $("#q").value = ""; } saveView(); render(); });
     b.setAttribute("aria-pressed", searching ? k === "all" : view.status === k); chips.appendChild(b);
   });
   const see = toSee().length; if (see) chips.children[0].after(btn("chip", "🔖 أرجع لها " + see, seeSheet));
-  $("#count").textContent = lib().length ? lib().length + " رواية" : "";
+  $("#count").textContent = visible().length ? visible().length + " رواية" : "";
   // lists bar: one tap shows a list, a second tap on it goes back to everything
   const lc = $("#listChips"); lc.innerHTML = ""; const lists = allShelves();
-  lc.hidden = !view.shelves.length && !lib().some(n => (n.shelves||[]).length); // no row for lists nobody is in
+  lc.hidden = !view.shelves.length && !visible().some(n => (n.shelves||[]).length); // no row for lists nobody is in
   const allBtn = btn("chip list", "كل الروايات", () => { view.shelves = []; saveView(); render(); }); allBtn.setAttribute("aria-pressed", !view.shelves.length); lc.appendChild(allBtn);
   lists.forEach(s => { const on = view.shelves.includes(s);
-    const b = btn("chip list", s + " " + lib().filter(n => (n.shelves||[]).includes(s)).length, () => { view.shelves = on && view.shelves.length === 1 ? [] : [s]; saveView(); render(); });
+    const b = btn("chip list", s + " " + visible().filter(n => (n.shelves||[]).includes(s)).length, () => { view.shelves = on && view.shelves.length === 1 ? [] : [s]; saveView(); render(); });
     b.setAttribute("aria-pressed", on); lc.appendChild(b); });
   const nf = view.genres.length + view.cats.length;
   $("#filterBtn").textContent = nf ? "التصنيف (" + nf + ")" : "التصنيف"; $("#filterBtn").classList.toggle("on", !!nf);
@@ -280,7 +284,7 @@ function render(){
     // one tap back into the chapter comes before everything else, on the screen the app opens with
     if (plain && ["all", "reading"].includes(view.status)) list.append(recentStrip(), noticesStrip(), queueStrip());
     const frag = document.createDocumentFragment(); shown.forEach(n => frag.appendChild(card(n))); list.appendChild(frag);
-    if (plain && view.status !== "dropped") list.appendChild(btn("btn more", "ماذا أقرأ بعدها؟", nextPage));
+    if (plain && !["dropped","ignored"].includes(view.status)) list.appendChild(btn("btn more", "ماذا أقرأ بعدها؟", nextPage));
   }
   if (detailKey) drawDetail();
 }
@@ -295,7 +299,7 @@ function notice(text, actLabel, act, onClose){
 function noticesStrip(){
   const w = el("div", "notices"); siteNotice(w); cloudNotice(w);
   // new chapters: shown again only when the set of releases changes
-  const fresh = lib().filter(n => newChapters(n) > 0);
+  const fresh = visible().filter(n => newChapters(n) > 0);
   if (fresh.length){
     const sig = fresh.map(n => n.key + ":" + catFor(n).latest).sort().join("|");
     if (meta.freshSig !== sig) w.appendChild(notice(fresh.length === 1 ? "نزلت فصول جديدة في «" + iso(fresh[0].title) + "»" : "نزلت فصول جديدة في " + (fresh.length === 2 ? "روايتين تقرؤهما" : fresh.length + (fresh.length <= 10 ? " روايات" : " رواية") + " تقرؤها"), "اعرضها",
@@ -434,7 +438,7 @@ function matchNovel(url, words){
 async function applyChapter(n, ch, url){
   const before = {chapter: n.chapter, status: n.status, lastChapterUrl: n.lastChapterUrl, lastReadAt: n.lastReadAt, queue: n.queue};
   n.chapter = ch;
-  if (isFinished(n, ch)) n.status = "done"; else if (n.status !== "reading") n.status = "reading";
+  if (n.status === "ignored"); else if (isFinished(n, ch)) n.status = "done"; else if (n.status !== "reading") n.status = "reading";
   if (url){ n.lastChapterUrl = url; const id = linkId(url); if (id && !(n.links||[]).includes(id)) n.links = [...(n.links||[]), id]; }
   n.lastReadAt = Date.now(); markSeen(n); n.queue = null; await save(n);
   const read = !Number(before.chapter) && ch > 20 ? 0 : ch - (Number(before.chapter) || 0); logRead(read);
@@ -443,6 +447,7 @@ async function applyChapter(n, ch, url){
 async function handleLink({url = "", title = "", text = ""}){
   if (!url){ const m = (text + " " + title).match(/https?:\/\/[^\s]+/); url = m ? m[0] : ""; }
   const ch = chapterNum(url, title, text); const n = matchNovel(url, title + " " + text);
+  if (n && n.blocked){ toast("«" + n.title + "» محجوبة لأنها لم تعجبك", "أرجعها", async () => { await unblock(n); handleLink({url, title, text}); }); return; }
   if (n && ch){ await applyChapter(n, ch, url); detail(n.key); return; }
   // a novel's own page: just open it here. A deeper link is a chapter whose number we could not read, so ask
   if (n && !isChapterLink(url)){ detail(n.key); return; }
@@ -464,7 +469,7 @@ function linkSheet(url, ch, title, guess){
   const paint = () => {
     box.innerHTML = ""; const k = KEY(q.value);
     const score = n => { if (!k) return 0; const t = KEY(n.title); return Math.max(similar(t, k), t.includes(k) ? 0.95 : 0, k.includes(t) && t.length > 5 ? 0.9 : 0); };
-    lib().map(n => [n, score(n)]).sort((a, b) => b[1] - a[1] || (b[0].lastReadAt||0) - (a[0].lastReadAt||0)).slice(0, 6)
+    visible().map(n => [n, score(n)]).sort((a, b) => b[1] - a[1] || (b[0].lastReadAt||0) - (a[0].lastReadAt||0)).slice(0, 6)
       .forEach(([n]) => { const b = btn("opt", ""); const t = el("span", "", n.title); t.dir = "auto"; b.append(t, el("span", "", "فصل " + (n.chapter||0))); b.onclick = () => pick(n); box.appendChild(b); });
     if (q.value.trim()) box.appendChild(btn("btn", "أضفها كرواية جديدة: " + q.value.trim().slice(0, 40), async () => {
       const c = parseInt(chIn.value) || 0; const t = q.value.trim(); const k2 = KEY(t); if (!k2) return;
@@ -576,7 +581,8 @@ function drawDetail(){
   a.append(btn("btn", "+1 فصل", () => bump(n, 1)), Object.assign(btn("btn minus", "−1", () => bump(n, -1), "تراجع فصل"), {dir: "ltr"}), btn("btn", "🎤 ملاحظة", () => noteSheet(n)));
   w.appendChild(a);
   sites.filter(s => s.site === "kol").forEach(s => w.appendChild(link(s.label, s.url)));
-  if (n.status === "dropped") w.appendChild(btn("btn", n.why ? "سبب تركها ✓" : "لماذا تركتها؟", () => whySheet(n)));
+  if (n.blocked) w.appendChild(btn("btn", "محجوبة، أرجعها", async () => { await unblock(n); toast("رجعت إلى مكانها"); }));
+  if (n.status === "dropped") w.appendChild(btn("btn", n.why ? "السبب ✓" : n.blocked ? "لماذا لم تعجبك؟" : "لماذا تركتها؟", () => whySheet(n)));
   w.appendChild(notesPanel(n));
   // description + translation
   const dp = el("section", "panel"), dr = el("div", "panel-head"); dr.appendChild(el("h2", "", "الوصف")); dp.appendChild(dr);
@@ -604,7 +610,8 @@ function drawDetail(){
   more.appendChild(el("summary", "", "المزيد"));
   const ma = el("div", "acts"); ma.appendChild(btn("btn", "تحديث من رابط", () => pasteSheet(n)));
   sites.filter(s => s.site !== "kol").forEach(s => ma.appendChild(link("صفحتها في " + s.label, s.url)));
-  if (n.status !== "done" && n.status !== "dropped") ma.append(...queueButtons(n));
+  if (!["done","dropped","ignored"].includes(n.status)) ma.append(...queueButtons(n));
+  if (!n.blocked) ma.appendChild(dislikeBtn(n, true));
   more.appendChild(ma);
   if (!books.has(n.key)) more.appendChild(offlineSection(n));
   more.append(catSection(n), brokenLink(n));
@@ -720,13 +727,13 @@ function filterSheet(){
     const sh = el("div", "list-opt");
     const shelves = allShelves();
     if (!shelves.length) sh.appendChild(el("p", "small", "لا قوائم بعد. أنشئ قائمة من شريط القوائم أو من أي رواية."));
-    shelves.forEach(s => { const c = lib().filter(n => (n.shelves||[]).includes(s)).length; const on = view.shelves.includes(s);
+    shelves.forEach(s => { const c = visible().filter(n => (n.shelves||[]).includes(s)).length; const on = view.shelves.includes(s);
       const b = btn("opt", ""); b.append(el("span", "", s), el("span", "", c)); b.setAttribute("aria-pressed", on);
       b.onclick = () => { view.shelves = on ? view.shelves.filter(x => x !== s) : [...view.shelves, s]; saveView(); render(); paint(); }; sh.appendChild(b); });
     add(sh);
     if (CLASS){
       add(el("p", "section-title", "الفئة"));
-      const cg = el("div", "grid-opts"), count = {}; lib().forEach(n => { const c = classOfNovel(n).cat || "x"; count[c] = (count[c] || 0) + 1; });
+      const cg = el("div", "grid-opts"), count = {}; visible().forEach(n => { const c = classOfNovel(n).cat || "x"; count[c] = (count[c] || 0) + 1; });
       SHELVES.filter(([c]) => count[c]).forEach(([c, t]) => { const on = view.cats.includes(c); const b = btn("shelf-toggle", t + " " + count[c], () => { view.cats = on ? view.cats.filter(x => x !== c) : [...view.cats, c]; saveView(); render(); paint(); }); b.setAttribute("aria-pressed", on); cg.appendChild(b); });
       add(cg);
     }
@@ -743,7 +750,7 @@ function filterSheet(){
 /* ---------- menu: stats, sync, bulk add, shelves ---------- */
 function menuSheet(){
   const f = sheet("القائمة");
-  const L = lib(); const read = L.reduce((s, n) => s + (Number(n.chapter) || 0), 0);
+  const L = visible(); const read = L.reduce((s, n) => s + (Number(n.chapter) || 0), 0);
   f.appendChild(el("p", "sub", L.length + " رواية · " + ORDER.map(k => [STATUS[k], L.filter(n => n.status === k).length]).filter(x => x[1]).map(x => x[0] + " " + x[1]).join(" · ") + " · " + read.toLocaleString("ar") + " فصل مقروء"));
   f.appendChild(el("p", "section-title", "المزامنة بين الجوال والكمبيوتر"));
   f.appendChild(el("p", "small", "صدّر ملفًا من جهاز، وانقله بأي طريقة، ثم استورده في الجهاز الآخر. الدمج يأخذ الأحدث لكل رواية ولا يكرر شيئًا."
@@ -756,13 +763,13 @@ function menuSheet(){
   const a2 = el("div", "acts"); a2.append(btn("btn", "إضافة عدة روايات", () => { back(); setTimeout(bulkSheet, 50); }), btn("btn", "إدارة القوائم", () => { back(); setTimeout(shelvesSheet, 50); }),
     btn("btn", "تحديد عدة روايات", () => { back(); setTimeout(() => { setTab("lib"); if (!sel) startSelect(null); }, 50); }));
   a2.appendChild(btn("btn", "الإحصاءات", () => { back(); setTimeout(statsSheet, 50); }));
-  if (CAT){ const u = lib().filter(n => !catFor(n) && n.catSlug !== "-").length; if (u) a2.appendChild(btn("btn", "ربط بالفهرس (" + u + ")", () => { back(); setTimeout(unlinkedSheet, 50); })); }
+  if (CAT){ const u = visible().filter(n => !catFor(n) && n.catSlug !== "-").length; if (u) a2.appendChild(btn("btn", "ربط بالفهرس (" + u + ")", () => { back(); setTimeout(unlinkedSheet, 50); })); }
   menuExtras(a2);
   f.appendChild(a2);
   f.appendChild(el("p", "small", "البيانات محفوظة في هذا الجهاز فقط" + (meta.persisted ? "، والمتصفح لن يمسحها تلقائيًا." : ". صدّر ملفًا من وقت لآخر كنسخة احتياطية.")));
 }
 function statsSheet(){
-  const f = sheet("الإحصاءات"); const L = lib(); const log = meta.readLog || {};
+  const f = sheet("الإحصاءات"); const L = visible(); const log = meta.readLog || {};
   const dayKey = t => new Date(t).toLocaleDateString("en-CA");
   const sumDays = n => { let s = 0; for (let i = 0; i < n; i++) s += log[dayKey(Date.now() - i * 86400000)] || 0; return s; };
   const days = Object.keys(log).filter(k => log[k] > 0).sort();
@@ -809,7 +816,7 @@ function shelvesSheet(){
     f.querySelectorAll(".dyn").forEach(x => x.remove());
     const box = el("div", "list-opt dyn");
     allShelves().forEach(s => {
-      const row = el("div", "opt"); const c = lib().filter(n => (n.shelves||[]).includes(s)).length;
+      const row = el("div", "opt"); const c = visible().filter(n => (n.shelves||[]).includes(s)).length;
       row.append(el("span", "", s + " (" + c + ")"));
       const acts = el("span", "acts");
       acts.append(btn("btn", "تسمية", () => {

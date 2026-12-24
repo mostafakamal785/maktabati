@@ -11,7 +11,7 @@ const hotSite = () => TREND && TREND.sources[cview.trendSite] ? cview.trendSite 
 
 // the site's own order, your novels included: hiding them would make its numbers wrong
 function hotList(site){
-  const hidden = new Set(meta.discHide || []), t = trendIndex();
+  const hidden = hiddenSet(), t = trendIndex();
   return [...catBy.slug.values()].filter(it => t.has(it.slug) && site in t.get(it.slug).at && !hidden.has(it.slug)).sort((a, b) => t.get(a.slug).at[site] - t.get(b.slug).at[site]);
 }
 const leadOk = it => !cview.lead || classOf(it.slug).lead === cview.lead;
@@ -30,7 +30,7 @@ function rankRow(it, place, e){
 }
 // a compact line with its own add button
 function pickRow(it, after){
-  const r = el("div", "pick-row"), open = btn("pick-open", "", () => catDetail(it)), k = classOf(it.slug), body = el("span", "rank-body"), mine = inLibrary(it);
+  const r = el("div", "pick-row"); r.dataset.slug = it.slug; const open = btn("pick-open", "", () => catDetail(it)), k = classOf(it.slug), body = el("span", "rank-body"), mine = inLibrary(it);
   const t = el("span", "rank-title", it.title); t.dir = "auto"; body.append(t, el("span", "small", [k.cat && k.cat !== "x" ? SHELF[k.cat] : it.genres[0], it.latest ? it.latest.toLocaleString("ar") + " فصل" : "", k.votes >= 5 ? "★ " + k.rating : ""].filter(Boolean).join(" · ")));
   open.append(thumb(it), body);
   r.append(open, mine ? btn("btn", "✓", () => detail(mine.key), "في مكتبتك، افتحها") : btn("btn", "+", () => addFromCatalog(it, after), "أضف " + it.title)); return r;
@@ -48,7 +48,7 @@ function rail(items, sub){ const r = el("div", "rail"); items.forEach(it => r.ap
 let homePick = null; // «قد تناسبك» stays put until you ask for others
 function drawHome(list){
   const go = change => { Object.assign(cview, change); reshow(); window.scrollTo(0, 0); };
-  const hidden = new Set(meta.discHide || []), t = trendIndex();
+  const hidden = hiddenSet(), t = trendIndex();
   const hot = hotList("novelping"), shown = hot.filter(leadOk);
   if (shown.length){
     const p = panel("🔥 رائج الآن في نوفل بينج", "القائمة كلها", () => go({sort: "trending", trendSite: "novelping"}));
@@ -70,7 +70,7 @@ function drawHome(list){
   if (added.length >= 3){ const p = panel("أضيفت إلى الفهرس حديثا"); p.appendChild(rail(added.slice(-20).reverse(), it => it.latest ? it.latest + " فصل" : "")); list.appendChild(p); }
   if (CLASS){
     const p = panel("الفئات"), g = el("div", "shelf-grid"), two = new Map();
-    for (const r of CAT.items){ const it = catBy.slug.get(r[0]), c = classOf(it.slug).cat; if (!c || !leadOk(it)) continue; const a = two.get(c) || []; if (a.length < 2){ a.push(it); two.set(c, a); } }
+    for (const r of CAT.items){ const it = catBy.slug.get(r[0]), c = classOf(it.slug).cat; if (!c || !leadOk(it) || hidden.has(it.slug)) continue; const a = two.get(c) || []; if (a.length < 2){ a.push(it); two.set(c, a); } }
     SHELVES.filter(([v]) => v !== "x" && two.has(v)).forEach(([v, label]) => { const b = btn("shelf-tile", "", () => go({cat: v})), pics = el("span", "pair"); two.get(v).slice().reverse().forEach(it => pics.appendChild(thumb(it))); b.append(pics, el("span", "", label)); g.appendChild(b); });
     p.appendChild(g); list.appendChild(p);
   }
@@ -105,7 +105,7 @@ function presetNews(p){
   if (!ready()) return null; const seen = (meta.presetSeen || {})[p.name], m = newsMemo.get(p.name), stamp = chaptersAsOf() + TAGS.updatedAt + CLASS.updatedAt + lib().length + ":" + (meta.discHide || []).length;
   if (m && m.seen === seen && m.stamp === stamp && m.filters === p.filters) return m.items;
   const all = presetMatches(p); if (!seen){ markSeenPreset(p, all); return []; }
-  const known = new Set(seen), hidden = new Set(meta.discHide || []), keep = mineIdx; mineIdx = buildMine();
+  const known = new Set(seen), hidden = hiddenSet(), keep = mineIdx; mineIdx = buildMine();
   const items = all.filter(it => !known.has(slugNo(it.slug)) && !hidden.has(it.slug) && !inLibrary(it)); mineIdx = keep;
   newsMemo.set(p.name, {seen, stamp, filters: p.filters, items}); return items;
 }

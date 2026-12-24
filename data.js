@@ -5,7 +5,7 @@
    - records what changed in the reading history,
    and every record that enters the app (from storage or from a file) is cleaned first. */
 
-const STAMPED = ["title","altTitle","url","chapter","total","status","rating","note","shelves","titleAr","descAr","desc","deleted","customCover","links","lastChapterUrl","catSlug","queue","notes","why","alertEvery","hideRecent"];
+const STAMPED = ["title","altTitle","url","chapter","total","status","rating","note","shelves","titleAr","descAr","desc","deleted","customCover","links","lastChapterUrl","catSlug","queue","notes","why","blocked","alertEvery","hideRecent"];
 const snap = new Map(); // key -> the record as last read from or written to storage
 
 const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
@@ -36,6 +36,7 @@ function cleanRecord(r){
   if ("notes" in r || r.recap || r.voices) n.notes = cleanNotes(r);
   delete n.recap; delete n.recapAt; delete n.voices;
   if ("why" in r) n.why = cleanWhy(r.why);
+  if ("blocked" in r) n.blocked = cleanBlocked(r.blocked);
   if ("queue" in r) n.queue = Number.isFinite(r.queue) && r.queue ? r.queue : null;
   if ("catSlug" in r) n.catSlug = asText(r.catSlug, 300);
   if ("deleted" in r) n.deleted = !!r.deleted;
@@ -72,6 +73,7 @@ async function putNovels(list, options = {}){
       const t = db.transaction("novels", "readwrite"), store = t.objectStore("novels");
       t.oncomplete = res; t.onerror = t.onabort = () => rej(t.error);
       list.forEach(n => {
+        if (!options.raw && n.blocked && n.status !== "dropped") n.blocked = null; // given another status by hand
         const req = store.get(n.key);
         req.onsuccess = () => {
           let rec = n;

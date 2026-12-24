@@ -305,7 +305,14 @@ button.num{border:1px solid var(--line);background:var(--surface2);border-radius
 .note-num{width:84px;font-size:16px;border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:6px 10px;text-align:center}
 .card-note{font-size:13px;color:var(--muted);-webkit-line-clamp:2}
 
-.why-head{display:grid;grid-template-columns:64px minmax(0,1fr);gap:12px;align-items:center}
+.why-head{display:grid;grid-template-columns:96px minmax(0,1fr);gap:12px;align-items:center}
 .pick-open.one{grid-template-columns:minmax(0,1fr);min-height:44px}
 .pick-row>.btn.wide-add{flex:0 0 auto;padding:0 16px;font-size:14px}
 .panel .opt .new-ch{color:var(--accent-fg);font-size:13px}
+.why-head .cover{width:96px}
+.why-head p{margin:0}
+.btn.thumb-down{flex:0 0 46px;padding-inline:0}
+.p-desc.clamp.tall{-webkit-line-clamp:8}
+.chip.mark-bad[aria-pressed="true"]{background:none;border-color:var(--danger);color:var(--danger)}
+.chip.mark-bad::before{content:"✕ "}
+.chip.mark-good::before{content:"✓ "}

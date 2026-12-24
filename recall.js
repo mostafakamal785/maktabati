@@ -171,7 +171,7 @@ function notesPanel(n){
 }
 
 /* ---------- «أرجع لها»: everything marked, across the library ---------- */
-const toSee = () => lib().flatMap(n => liveNotes(n).filter(x => x.see === 1).map(x => [n, x])).sort((a, b) => b[1].id - a[1].id);
+const toSee = () => visible().flatMap(n => liveNotes(n).filter(x => x.see === 1).map(x => [n, x])).sort((a, b) => b[1].id - a[1].id);
 function seeSheet(){
   const f = sheet("أرجع لها"), box = el("div", "f-body"); f.appendChild(box); layers[layers.length - 1].onClose = stopPlayer;
   const paint = () => {
@@ -195,7 +195,7 @@ function cardNote(n){
 
 /* ---------- the reminder ---------- */
 function alertNotices(w){
-  const due = lib().filter(n => n.alertEvery > 0 && leftChapters(n) >= n.alertEvery);
+  const due = visible().filter(n => n.alertEvery > 0 && leftChapters(n) >= n.alertEvery);
   if (!due.length) return;
   const sig = due.map(n => n.key + ":" + Math.floor(leftChapters(n) / n.alertEvery)).sort().join("|");
   if (meta.alertSig === sig) return;

@@ -4,20 +4,23 @@
    warning when the reading site stops answering (catalog/site.json, checked daily by a GitHub Action). */
 
 /* ---------- your taste ---------- */
-// why a novel was left: {bad: [trait keys], g: [general reasons], t}
+// why a novel was left: {bad: [trait keys you disliked], good: [trait keys you liked], g: [general reasons], t}
 const WHY = [["start", "البداية لم تشدني"], ["slow", "بطيئة أو مكررة"], ["translation", "ترجمة سيئة"], ["wait", "أنتظر فصولا أكثر"], ["later", "ليست الآن"]];
 const NOT_TASTE = ["translation", "wait", "later"]; // these say nothing about what you like
-const cleanWhy = w => w && typeof w === "object" ? {bad: asList(w.bad).slice(0, 30), g: asList(w.g).filter(x => WHY.some(y => y[0] === x)), t: asNum(w.t)} : null;
+const cleanWhy = w => w && typeof w === "object" ? {bad: asList(w.bad).slice(0, 30), good: asList(w.good).slice(0, 30), g: asList(w.g).filter(x => WHY.some(y => y[0] === x)), t: asNum(w.t)} : null;
 // +1 kept, -1 left, null: says nothing yet
 function verdict(n){
   const ch = Number(n.chapter) || 0, w = n.why;
+  if (n.status === "ignored") return null; // put out of sight, neither liked nor disliked
   if (n.status === "dropped"){
     if (w && !w.bad.length && w.g.length && w.g.every(x => NOT_TASTE.includes(x))) return null;
-    return w && w.bad.length || ch < 100 ? -1 : -0.2;
+    return n.blocked || w && w.bad.length || ch < 100 ? -1 : -0.2;
   }
   if (n.rating > 0 && n.rating <= 2) return -0.7;
   const star = n.rating >= 4 ? 0.3 : 0;
-  if (n.status === "done" || n.status === "reading") return 1 + star;
+  if (n.status === "done") return 1.6 + star; // read to the very end: the surest sign you loved it
+  if (n.status === "reading") return 1 + star;
+  if (n.status === "paused" && ch >= 20) return ch >= 100 ? 0.7 : 0.5; // put aside to come back to
   return star ? 1 : ch >= 100 ? 0.7 : ch >= 20 ? 0.2 : null;
 }
 // what a novel is made of; the label is what a reason shows
@@ -33,13 +36,13 @@ function itemTraits(c, genres = []){
 }
 const traits = n => itemTraits(catFor(n), n.genres || []);
 function tasteFrom(list){
-  const rows = list.map(n => [traits(n), verdict(n), n.why && n.status === "dropped" ? n.why.bad : []]).filter(r => r[1] !== null), taste = new Map();
+  const rows = list.map(n => { const w = n.status === "dropped" && n.why || {}; return {t: traits(n), v: verdict(n), bad: w.bad || [], good: w.good || []}; }).filter(r => r.v !== null || r.good.length), taste = new Map();
   if (rows.length < 12) return null; // too little to learn from
-  const mean = rows.reduce((s, r) => s + r[1], 0) / rows.length;
-  rows.forEach(([t, v, bad]) => t.forEach((label, k) => {
-    // when you said what was wrong, only that counts against it
-    if (bad.length && !bad.includes(k)) return;
-    const e = taste.get(k) || {sum: 0, n: 0, kept: 0}; e.sum += (bad.length ? -1.5 : v) - mean; e.n++; if (v > 0) e.kept++; taste.set(k, e);
+  const judged = rows.filter(r => r.v !== null), mean = judged.length ? judged.reduce((s, r) => s + r.v, 0) / judged.length : 0;
+  rows.forEach(({t, v, bad, good}) => t.forEach((label, k) => {
+    // what you said you liked counts for it even in a novel you left; when you said what was wrong, only that counts against it
+    const liked = good.includes(k); if (!liked && (v === null || bad.length && !bad.includes(k))) return;
+    const x = liked ? 1.3 : bad.length ? -1.5 : v, e = taste.get(k) || {sum: 0, n: 0, kept: 0}; e.sum += x - mean; e.n++; if (x > 0) e.kept++; taste.set(k, e);
   }));
   taste.forEach((e, k) => { if (e.n < 3) taste.delete(k); else e.w = e.sum / (e.n + 4); });
   return taste;
@@ -47,7 +50,7 @@ function tasteFrom(list){
 // learnt once, and again only when the library or the catalog's tags change
 let tasteMemo = {};
 function learnTaste(){
-  const sig = librarySig() + ":" + lib().map(n => n.status[0] + (n.rating || 0) + ((n.why || {}).t || "")).join("");
+  const sig = librarySig() + ":" + lib().map(n => n.status[0] + (n.blocked ? "x" : "") + (n.rating || 0) + ((n.why || {}).t || "")).join("");
   if (tasteMemo.sig !== sig || tasteMemo.cat !== CAT || tasteMemo.tags !== TAGS || tasteMemo.cls !== CLASS) tasteMemo = {sig, cat: CAT, tags: TAGS, cls: CLASS, taste: tasteFrom(lib()), scores: new Map()};
   return tasteMemo.taste;
 }
@@ -73,18 +76,46 @@ function tasteScorer(){
 
 /* ---------- why you left it ---------- */
 function whyChips(n, box, changed){
-  const w = cleanWhy(n.why) || {bad: [], g: [], t: 0}, seen = new Set(), chips = el("div", "chips wrap-chips"), general = el("div", "chips wrap-chips");
-  const put = (row, label, list, key) => { const b = btn("chip", label, async () => {
-      const i = list.indexOf(key); if (i < 0) list.push(key); else list.splice(i, 1); b.setAttribute("aria-pressed", i < 0);
-      n.why = w.bad.length || w.g.length ? {bad: [...w.bad], g: [...w.g], t: Date.now()} : null; await save(n, false); if (changed) changed(); });
-    b.setAttribute("aria-pressed", list.includes(key)); row.appendChild(b); };
-  WHY.forEach(([k, label]) => put(general, label, w.g, k));
+  const w = cleanWhy(n.why) || {bad: [], good: [], g: [], t: 0}, seen = new Set(), chips = el("div", "chips wrap-chips"), general = el("div", "chips wrap-chips"), modes = el("div", "seg modes"); let mode = "bad";
+  const keep = async () => { n.why = w.bad.length || w.good.length || w.g.length ? {bad: [...w.bad], good: [...w.good], g: [...w.g], t: Date.now()} : null; await save(n, false); if (changed) changed(); };
+  const flip = (list, key) => { const i = list.indexOf(key); if (i < 0) list.push(key); else list.splice(i, 1); return i < 0; };
+  [["bad", "لم يعجبني"], ["good", "أعجبني"]].forEach(([m, label]) => { const b = btn("", label, () => { mode = m; [...modes.children].forEach(x => x.setAttribute("aria-pressed", x === b)); }); b.setAttribute("aria-pressed", mode === m); modes.appendChild(b); });
+  WHY.forEach(([k, label]) => { const b = btn("chip", label, () => { b.setAttribute("aria-pressed", flip(w.g, k)); return keep(); }); b.setAttribute("aria-pressed", w.g.includes(k)); general.appendChild(b); });
   // the site's tags say more than its genres, so they come first
-  [...traits(n)].sort((a, b) => (b[0][0] === "t") - (a[0][0] === "t")).forEach(([k, label]) => { if (seen.has(label) || seen.size >= 16) return; seen.add(label); put(chips, label, w.bad, k); });
-  box.append(el("p", "section-title", "ما الذي لم يعجبك فيها؟"), chips, el("p", "section-title", "أو سبب آخر"), general);
+  [...traits(n)].sort((a, b) => (b[0][0] === "t") - (a[0][0] === "t")).forEach(([k, label]) => {
+    if (seen.has(label) || seen.size >= 16) return; seen.add(label);
+    const show = () => { const m = w.bad.includes(k) ? "bad" : w.good.includes(k) ? "good" : ""; b.className = "chip" + (m ? " mark-" + m : ""); b.setAttribute("aria-pressed", !!m); b.setAttribute("aria-label", label + (m === "bad" ? "، لم يعجبني" : m ? "، أعجبني" : "")); };
+    // one thing is either liked or disliked, never both
+    const b = btn("chip", label, () => { const other = w[mode === "bad" ? "good" : "bad"], i = other.indexOf(k); if (i >= 0) other.splice(i, 1); flip(w[mode], k); show(); return keep(); }); show(); chips.appendChild(b);
+  });
+  if (seen.size) box.append(el("p", "section-title", "ما رأيك فيما فيها؟"), modes, chips);
+  box.append(el("p", "section-title", seen.size ? "أو سبب آخر لتركها" : "لماذا تركتها؟"), general);
+}
+// what brings a half-forgotten novel back: how far you got and when, its length, its description, and your own notes
+function remindBlock(n){
+  const box = el("div", "f-body"), c = catFor(n), total = totalOf(n), kol = arFor(n), num = x => x.toLocaleString("ar");
+  const line = parts => { const t = parts.filter(Boolean).join(" · "); if (t) box.appendChild(el("p", "sub", t)); };
+  const left = (meta.history || []).filter(e => e.k === n.key && e.f === "status" && e.to === "dropped").pop();
+  line([total ? num(total) + " فصل" : "عدد الفصول غير معروف", c ? (c.full ? "مكتملة" : "مستمرة") : "", n.chapter ? "وصلت إلى الفصل " + num(n.chapter) : ""]);
+  line([left ? "تركتها " + ago(left.t) : n.lastReadAt ? "آخر قراءة " + ago(n.lastReadAt) : "", n.rating > 0 ? "تقييمك " + "★".repeat(n.rating) : "", n.author ? "المؤلف: " + n.author : ""]);
+  const place = el("div", "f-body"); box.appendChild(place); let ar = true, open = false;
+  const paint = () => {
+    place.innerHTML = ""; const descAr = n.descAr || (kol ? kol[4] : "");
+    if (!n.desc && !descAr){
+      const none = b => { const t = c ? tagsOf(c.slug).map(tagLabel) : []; b.appendChild(el("p", "p-desc", t.length ? "تدور حول: " + t.join("، ") + "." : "لا يوجد وصف لهذه الرواية.")); };
+      if (c) place.appendChild(descBlock(c.slug, none)); else none(place); return;
+    }
+    const inAr = descAr && (ar || !n.desc), p = el("p", "p-desc" + (open ? "" : " clamp tall"), inAr ? descAr : n.desc), row = el("div", "note-row"); p.dir = inAr ? "rtl" : "ltr"; place.append(p, row);
+    if (!open && p.scrollHeight > p.clientHeight + 2) row.appendChild(btn("link", "اقرأ الوصف كاملا", () => { open = true; paint(); }));
+    if (descAr && n.desc) row.appendChild(btn("link", inAr ? "الأصل الإنجليزي" : "بالعربية", () => { ar = !ar; paint(); }));
+    if (!descAr){ const b = btn("btn", "ترجمة للعربية", async () => { b.disabled = true; b.textContent = "جارٍ الترجمة…"; await translate(n); ar = true; paint(); }); row.appendChild(b); }
+  };
+  const mine = [n.note, ...liveNotes(n).slice(0, 3).map(x => x.text && (x.ch ? "الفصل " + x.ch + ": " : "") + x.text)].filter(Boolean);
+  if (mine.length){ box.appendChild(el("p", "section-title", "كتبت عنها")); mine.forEach(t => { const p = el("p", "recall-text", t); p.dir = "auto"; box.appendChild(p); }); }
+  box.fill = paint; return box; // filled once it is on screen, so a long description can be measured
 }
 function whySheet(n){
-  n = find(n.key) || n; const f = sheet("لماذا تركتها؟"); f.appendChild(el("p", "sub", iso(n.title))); whyChips(n, f); f.appendChild(btn("btn primary", "تم", () => back()));
+  n = find(n.key) || n; const f = sheet(n.blocked ? "لماذا لم تعجبك؟" : "لماذا تركتها؟"); f.appendChild(el("p", "sub", iso(n.title))); whyChips(n, f); f.appendChild(btn("btn primary", "تم", () => back()));
 }
 const unexplained = () => lib().filter(n => n.status === "dropped" && !n.why);
 // all the ones you left, one after another
@@ -93,10 +124,19 @@ function whyRound(){
   const paint = () => {
     body.innerHTML = ""; const n = queue[i];
     if (!n){ body.append(el("p", "sub", total ? "انتهت. تغيرت الاقتراحات بحسب ما اخترت." : "لا روايات متروكة بلا سبب."), btn("btn primary", "تم", () => back())); return; }
-    const head = el("div", "why-head"), t = el("h3", "title", n.title); t.dir = "auto";
-    const txt = el("div", "rank-body"); txt.append(t, el("span", "small", (i + 1) + " من " + total + (n.chapter ? " · تركتها عند الفصل " + n.chapter : ""))); head.append(coverNode(n), txt); body.appendChild(head);
-    const next = btn("btn primary", "تخطّ", () => { i++; paint(); f.parentNode.scrollTop = 0; }); whyChips(n, body, () => next.textContent = n.why ? "التالية" : "تخطّ");
-    const a = el("div", "acts"); a.append(next, btn("btn", "يكفي الآن", () => back())); body.appendChild(a);
+    const head = el("div", "why-head"), t = el("h3", "title", n.title), kol = arFor(n), titleAr = n.titleAr || (kol ? kol[1] : ""); t.dir = "auto";
+    const big = catFor(n) ? npCoverBig(catFor(n).slug) : coverUrls.get(n.key) || n.coverUrl, cv = coverNode(n); if (big) cv.onclick = () => zoomCover(big);
+    const txt = el("div", "rank-body"); txt.append(el("span", "small", (i + 1) + " من " + total), t); if (titleAr) txt.appendChild(el("p", "ar-name", titleAr)); head.append(cv, txt); body.appendChild(head);
+    const about = remindBlock(n); body.appendChild(about); about.fill();
+    // the box it belongs in, before asking why: one tap and on to the next
+    const move = async k => { const was = n.status; if (k === was) return; n.status = k; await save(n); go(); toast("صارت «" + STATUS[k] + "»", "تراجع", async () => { n.status = was; await save(n); i = queue.indexOf(n); paint(); }); };
+    const go = () => { i++; paint(); f.parentNode.scrollTop = 0; }, place = el("div", "acts");
+    place.append(btn("btn", "متوقفة، سأرجع لها", () => move("paused")), btn("btn", "متجاهلة", () => move("ignored")));
+    body.append(el("p", "section-title", "هل تركتها فعلا؟ أو انقلها"), place);
+    const next = btn("btn primary", "تخطّ", go); whyChips(n, body, () => next.textContent = n.why ? "التالية" : "تخطّ");
+    const a = el("div", "acts");
+    const hide = btn("btn", "", async () => { if (n.blocked) await unblock(n); else await block(n); mark(); }), mark = () => hide.textContent = n.blocked ? "محجوبة ✓" : "👎 لا تظهرها ثانية"; mark();
+    a.append(next, hide, btn("btn", "يكفي الآن", () => back())); body.appendChild(a);
   };
   paint();
 }
@@ -128,7 +168,7 @@ function drawNext(page){
     f.bad.forEach(e => body.appendChild(el("p", "small why-not", "لكن " + e.label + ": تركت " + (e.n - e.kept) + " من " + e.n)));
     const a = el("div", "acts"), go = el("a", "btn primary", n.chapter ? "أكملها" : "ابدأها"); go.href = readLink(n); go.target = "_blank"; go.rel = "noopener";
     readingLink(go, n).addEventListener("click", async () => { const was = n.status; n.status = "reading"; await save(n); toast("صارت «" + STATUS.reading + "»", "تراجع", async () => { n.status = was; await save(n); drawNext(page); }); });
-    a.append(go, n.queue ? Object.assign(btn("btn", "في التالي ✓"), {disabled: true}) : btn("btn", "التالي", async () => { await setQueue(n, "add"); drawNext(page); }), btn("btn", "ليست الآن", () => { nextSkip.add(n.key); drawNext(page); }));
+    a.append(go, n.queue ? Object.assign(btn("btn", "في التالي ✓"), {disabled: true}) : btn("btn", "التالي", async () => { await setQueue(n, "add"); drawNext(page); }), btn("btn", "ليست الآن", () => { nextSkip.add(n.key); drawNext(page); }), btn("btn thumb-down", "👎", () => dislike(n), "لم تعجبني، لا تظهرها ثانية: " + n.title));
     body.appendChild(a); c.append(cv, body); w.appendChild(c);
   });
   page.scrollTop = keep;

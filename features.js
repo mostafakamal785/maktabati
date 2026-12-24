@@ -75,7 +75,7 @@ function historySheet(mode = "read"){
     seg.innerHTML = ""; [["read", "قراءتي"], ["viewed", "تصفّحتها"]].forEach(([v, t]) => { const b = btn("", t, () => { mode = v; shown = 60; paint(); }); b.setAttribute("aria-pressed", mode === v); seg.appendChild(b); });
     box.innerHTML = "";
     if (mode === "viewed"){
-      const items = (meta.viewed || []).map(v => [v, CAT && catBy.slug.get(v.slug)]).filter(x => x[1]);
+      const gone = hiddenSet(), items = (meta.viewed || []).map(v => [v, CAT && catBy.slug.get(v.slug)]).filter(x => x[1] && !gone.has(x[1].slug));
       if (!items.length) box.appendChild(el("p", "small", "الروايات التي تفتحها في «الفهرس» تظهر هنا."));
       items.forEach(([v, it]) => { const b = btn("opt", "", () => { back(); setTimeout(() => catDetail(it), 80); }); const t = el("span", "", it.title); t.dir = "auto"; b.append(t, el("span", "", inLibrary(it) ? "في مكتبتك" : ago(v.t))); box.appendChild(b); });
       return;
@@ -134,6 +134,7 @@ function menuExtras(box){
     btn("btn", "ماذا أقرأ بعدها؟", () => { back(); setTimeout(nextPage, 80); }), btn("btn", "ذكّرني برواية", () => { back(); setTimeout(forgotten, 80); }),
     btn("btn", "حالة التطبيق", () => { back(); setTimeout(healthSheet, 50); }));
   const see = toSee().length; if (see) box.prepend(btn("btn", "🔖 أرجع لها (" + see + ")", () => { back(); setTimeout(seeSheet, 80); }));
+  const no = blockedList().length; if (no) box.append(btn("btn", "👎 لم تعجبني (" + no + ")", () => { back(); setTimeout(blockedSheet, 80); }));
   const askB = btn("btn", "", async () => { await setMeta("askReturn", !meta.askReturn); label(); }), label = () => askB.textContent = "السؤال عن الفصل عند الرجوع: " + (meta.askReturn ? "يعمل" : "متوقف"); label(); box.appendChild(askB);
   box.appendChild(siteSelect());
   if (meta.undoImport) box.appendChild(btn("btn", "تراجع عن آخر استيراد", async () => { back(); if (await ask("يرجع ما غيّره آخر استيراد إلى ما كان قبله. متابعة؟")) await undoImport(); }));
