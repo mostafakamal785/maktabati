@@ -5,7 +5,7 @@
    - records what changed in the reading history,
    and every record that enters the app (from storage or from a file) is cleaned first. */
 
-const STAMPED = ["title","altTitle","url","chapter","total","status","rating","note","shelves","titleAr","descAr","desc","deleted","customCover","links","lastChapterUrl","catSlug","queue","recap","recapAt","voices","alertEvery","hideRecent"];
+const STAMPED = ["title","altTitle","url","chapter","total","status","rating","note","shelves","titleAr","descAr","desc","deleted","customCover","links","lastChapterUrl","catSlug","queue","notes","alertEvery","hideRecent"];
 const snap = new Map(); // key -> the record as last read from or written to storage
 
 const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
@@ -21,7 +21,7 @@ function cleanRecord(r){
   if (!r || typeof r !== "object" || typeof r.key !== "string" || !r.key) return null;
   const n = {...r};
   n.title = asText(r.title, 500) || r.key;
-  ["altTitle","note","titleAr","author","source","recap"].forEach(f => { if (f in r) n[f] = asText(r[f]); });
+  ["altTitle","note","titleAr","author","source"].forEach(f => { if (f in r) n[f] = asText(r[f]); });
   ["desc","descAr"].forEach(f => { if (f in r) n[f] = asText(r[f], 20000); });
   ["url","lastChapterUrl"].forEach(f => { if (f in r) n[f] = isHttp(r[f]) ? r[f] : ""; });
   if ("coverUrl" in r) n.coverUrl = isHttp(r.coverUrl) || /^data:image\//.test(r.coverUrl) ? r.coverUrl : "";
@@ -33,8 +33,8 @@ function cleanRecord(r){
   if ("links" in r) n.links = asList(r.links);
   n.createdAt = asNum(r.createdAt); n.updatedAt = asNum(r.updatedAt);
   ["lastReadAt","seenLatest","hideRecent","alertEvery"].forEach(f => { if (f in r) n[f] = asNum(r[f]); });
-  if ("recapAt" in r) n.recapAt = r.recapAt && asNum(r.recapAt.t) ? {ch: Math.floor(asNum(r.recapAt.ch)), t: asNum(r.recapAt.t)} : null;
-  if ("voices" in r) n.voices = (Array.isArray(r.voices) ? r.voices : []).filter(v => v && asNum(v.t)).map(v => ({t: asNum(v.t), sec: asNum(v.sec), ch: Math.floor(asNum(v.ch))}));
+  if ("notes" in r || r.recap || r.voices) n.notes = cleanNotes(r);
+  delete n.recap; delete n.recapAt; delete n.voices;
   if ("queue" in r) n.queue = Number.isFinite(r.queue) && r.queue ? r.queue : null;
   if ("catSlug" in r) n.catSlug = asText(r.catSlug, 300);
   if ("deleted" in r) n.deleted = !!r.deleted;
@@ -78,7 +78,7 @@ async function putNovels(list, options = {}){
           if (!options.raw && before){
             const changed = [...new Set([...Object.keys(n), ...Object.keys(before)])].filter(k => k !== "at" && !same(n[k], before[k]));
             // written elsewhere since we read it: keep that, and lay only our own changes on top
-            if (stored && !same(stored, before)){ rec = {...stored}; changed.forEach(k => rec[k] = n[k]); }
+            if (stored && !same(stored, before)){ rec = {...stored}; changed.forEach(k => rec[k] = k === "notes" ? joinNotes(stored.notes, n.notes) : n[k]); }
             const stamped = changed.filter(k => STAMPED.includes(k));
             if (stamped.length){
               const at = {...(rec.at || {_: before.updatedAt || 0})};
@@ -140,7 +140,7 @@ function mergeRecords(ex, r, kind){
       if (r.lastReadAt) m.lastReadAt = r.lastReadAt;
     }
     STAMPED.forEach(f => {
-      if (f === "chapter" || f === "lastChapterUrl" || f === "deleted" || f === "links" || !(f in r) || same(m[f], r[f])) return;
+      if (f === "chapter" || f === "lastChapterUrl" || f === "deleted" || f === "links" || f === "notes" || !(f in r) || same(m[f], r[f])) return;
       if (kind === "claude" && (f === "shelves" || f === "altTitle")) return; // the old page had neither
       if (f === "title" && /…$/.test(r.title) && !/…$/.test(ex.title || "")) return;
       // a blank from a file that does not say when it was cleared never wipes what you wrote
@@ -151,6 +151,8 @@ function mergeRecords(ex, r, kind){
   }
   CATALOG_FIELDS.forEach(f => { if (emptyValue(m[f]) && !emptyValue(r[f])) m[f] = r[f]; });
   ["titleAr","descAr","altTitle"].forEach(f => { if (!m[f] && r[f]) m[f] = r[f]; });
+  // every note of both sides survives, whichever device it was written on
+  if (ex.notes || r.notes) m.notes = joinNotes(ex.notes, r.notes);
   const links = [...new Set([...(m.links || []), ...(r.links || [])])]; if (links.length) m.links = links;
   const al = new Set([...(m.aliases || []), ...(r.aliases || [])]); if (r.key !== m.key) al.add(r.key); al.delete(m.key); m.aliases = [...al];
   if (r.seenLatest > (m.seenLatest || 0)) m.seenLatest = r.seenLatest;

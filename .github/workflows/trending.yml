@@ -18,10 +18,11 @@ jobs:
           python-version: "3.12"
       - run: python catalog/fresh.py || echo "fresh.json kept as it was"
       - run: python catalog/trending.py || echo "trending.json kept as it was"
+      - run: python catalog/descs.py --hot || echo "descriptions kept as they were"
       - run: python catalog/site.py   # is the reading site still at its address?
       - name: Commit if it changed
         run: |
           git config user.name "catalog-bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add catalog/fresh.json catalog/trending.json catalog/site.json
+          git add catalog/desc catalog/fresh.json catalog/trending.json catalog/site.json
           git diff --cached --quiet || { git commit -m "Update chapters and trending" && git pull --rebase && git push; }

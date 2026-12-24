@@ -293,3 +293,14 @@ button.num{border:1px solid var(--line);background:var(--surface2);border-radius
 .pick-row{display:flex;align-items:center;gap:10px}
 .pick-open{flex:1;min-width:0;display:grid;grid-template-columns:48px minmax(0,1fr);gap:10px;align-items:center;border:0;background:none;padding:0;text-align:start;cursor:pointer}
 .pick-row>.btn{flex:0 0 44px;padding:0;color:var(--accent);font-size:20px}
+
+/* notebook */
+.note{display:flex;flex-direction:column;gap:6px;padding-top:10px;border-top:1px solid var(--line)}
+.recall .note{border-top:0;padding-top:0}
+.note-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.note-ch{color:var(--accent);font-size:13px;font-weight:600}
+.note .link{padding:2px 0;font-size:13px;color:var(--muted)}
+.note .btn{min-height:38px;padding:5px 12px;font-size:14px}
+.note-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.note-num{width:84px;font-size:16px;border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:6px 10px;text-align:center}
+.card-note{font-size:13px;color:var(--muted);-webkit-line-clamp:2}

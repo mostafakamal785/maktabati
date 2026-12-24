@@ -36,7 +36,7 @@ function idb(store, mode, op){
 const putCover = (k, blob) => idb("covers", "readwrite", s => s.put(blob, k));
 const setMeta = (k, v) => { meta[k] = v; return idb("meta", "readwrite", s => s.put(v, k)); };
 
-const BIG_META = ["catalog", "class", "tags", "fresh", "arabic", "trending"];
+const BIG_META = ["draftVoice", "catalog", "class", "tags", "fresh", "arabic", "trending"];
 async function bigMeta(k){ if (meta[k] === undefined){ const v = await idb("meta", "readonly", s => s.get(k)); if (meta[k] === undefined) meta[k] = v; } return meta[k]; }
 async function loadAll(){
   all = adopt(await idb("novels", "readonly", s => s.getAll()));
@@ -72,8 +72,9 @@ function toast(t, action, fn){
 }
 function ago(t){
   if (!t) return ""; const d = Math.floor((Date.now() - t) / 86400000);
-  if (d <= 0) return "اليوم"; if (d === 1) return "أمس"; if (d < 30) return "قبل " + d + " يوم";
-  if (d < 365) return "قبل " + Math.floor(d / 30) + " شهر"; return "قبل " + Math.floor(d / 365) + " سنة";
+  const say = (x, one, two, few, many) => "قبل " + (x === 1 ? one : x === 2 ? two : x + " " + (x <= 10 ? few : many));
+  if (d <= 0) return "اليوم"; if (d === 1) return "أمس"; if (d < 30) return say(d, "يوم", "يومين", "أيام", "يوما");
+  if (d < 365) return say(Math.floor(d / 30), "شهر", "شهرين", "أشهر", "شهرا"); return say(Math.floor(d / 365), "سنة", "سنتين", "سنوات", "سنة");
 }
 function similar(a, b){
   if (a === b) return 1; const m = a.length, n = b.length; if (!m || !n) return 0;
@@ -117,9 +118,9 @@ function quickSheet(n){
   const f = sheet(n.title); f.querySelector("h2").dir = "auto";
   f.appendChild(el("p", "section-title", "الحالة"));
   const sg = el("div", "status-grid");
-  ORDER.forEach(k => { const b = btn("status-opt s-" + k, STATUS[k], async () => { if (n.status !== k){ n.status = k; await save(n); if (k === "paused") toast("صارت «" + STATUS[k] + "»", "احك أين وصلت", () => recallSheet(n)); else toast("صارت «" + STATUS[k] + "»"); } back(); }); b.setAttribute("aria-pressed", n.status === k); sg.appendChild(b); });
+  ORDER.forEach(k => { const b = btn("status-opt s-" + k, STATUS[k], async () => { if (n.status !== k){ n.status = k; await save(n); if (k === "paused") toast("صارت «" + STATUS[k] + "»", "اكتب أين وصلت", () => noteSheet(n)); else toast("صارت «" + STATUS[k] + "»"); } back(); }); b.setAttribute("aria-pressed", n.status === k); sg.appendChild(b); });
   f.appendChild(sg);
-  f.appendChild(btn("btn", "🎤 احك أين وصلت", () => { back(); setTimeout(() => recallSheet(n), 80); }));
+  f.appendChild(btn("btn", "🎤 ملاحظة جديدة", () => { back(); setTimeout(() => noteSheet(n), 80); }));
   f.appendChild(el("p", "section-title", "القوائم"));
   const lg = el("div", "grid-opts");
   const paint = () => { lg.innerHTML = "";
@@ -219,13 +220,13 @@ async function bump(n, d){
 
 /* ---------- library list ---------- */
 function filtered(skipStatus){
-  const q = view.q.trim().toLowerCase();
+  const q = view.q.trim(), words = wordsOf(q);
   return lib().filter(n => {
     if (!skipStatus && !q && view.status !== "all" && n.status !== view.status) return false;
     if (view.shelves.length && !view.shelves.every(s => (n.shelves||[]).includes(s))) return false;
     if (view.cats.length && !view.cats.includes(classOfNovel(n).cat || "x")) return false;
     if (view.genres.length && !view.genres.some(g => (n.genres||[]).includes(g))) return false;
-    if (q){ const hay = [n.title, n.altTitle, n.titleAr, n.desc, n.descAr, n.author, n.note, (n.genres||[]).join(" "), (n.shelves||[]).join(" ")].join(" ").toLowerCase(); if (!hay.includes(q)) return false; }
+    if (q){ const hay = [n.title, n.altTitle, n.titleAr, n.desc, n.descAr, n.author, n.note, (n.genres||[]).join(" "), (n.shelves||[]).join(" "), (arFor(n) || [])[1], ...liveNotes(n).map(x => x.text)].join(" "); if (!hasWords(hay, words)) return false; }
     return true;
   });
 }
@@ -248,6 +249,7 @@ function render(){
     const b = btn("chip", label + " " + c, () => { view.status = k; if (searching && k !== "all"){ view.q = ""; $("#q").value = ""; } saveView(); render(); });
     b.setAttribute("aria-pressed", searching ? k === "all" : view.status === k); chips.appendChild(b);
   });
+  const see = toSee().length; if (see) chips.children[0].after(btn("chip", "🔖 أرجع لها " + see, seeSheet));
   $("#count").textContent = lib().length ? lib().length + " رواية" : "";
   // lists bar: one tap shows a list, a second tap on it goes back to everything
   const lc = $("#listChips"); lc.innerHTML = ""; const lists = allShelves();
@@ -339,10 +341,11 @@ function card(n){
   const fresh = newChapters(n); if (fresh) m.appendChild(el("span", "new-ch", "+" + fresh + " جديد"));
   const left = n.status === "reading" ? leftChapters(n) : 0; if (left) m.appendChild(el("span", "", "متبقٍ " + left + " فصل"));
   const arabic = sitesOf(n).find(s => s.site === "kol"); if (arabic){ const l = el("a", "ar-link", "عربي حتى " + arFor(n)[5]); l.href = arabic.url; l.target = "_blank"; l.rel = "noopener"; m.appendChild(readingLink(l, n)); }
-  if (hasRecall(n)) m.appendChild(btn("recall-mark", "📝 تذكرتي", () => recallSheet(n)));
+  if (hasRecall(n)) m.appendChild(btn("recall-mark", "📝 ملاحظاتي " + liveNotes(n).length, () => detail(n.key)));
   if (n.rating > 0) m.appendChild(el("span", "stars", "★".repeat(n.rating) + "☆".repeat(5 - n.rating)));
   (n.shelves||[]).slice(0, 3).forEach(s => m.appendChild(el("span", "tag shelf", s)));
   if (n.lastReadAt || n.updatedAt) m.appendChild(el("span", "", "آخر تحديث " + ago(n.lastReadAt || n.updatedAt)));
+  const cn = cardNote(n); if (cn){ const p = el("p", "recall-text short card-note", "📝 " + (cn.ch ? "ف" + cn.ch + ": " : "") + cn.text); p.dir = "auto"; body.appendChild(p); }
   if (m.childNodes.length) body.appendChild(m);
   c.append(cv, body); return c;
 }
@@ -383,7 +386,9 @@ function readingLink(a, n){
   a.addEventListener("click", () => { try { localStorage.setItem("away", JSON.stringify({key: n.key, ch: Number(n.chapter) || 0, at: Date.now()})); } catch(e) {} });
   return a;
 }
+// off unless asked for: sharing the chapter's link records it without a question
 function checkReturn(){
+  if (!meta.askReturn){ try { localStorage.removeItem("away"); } catch(e) {} return; }
   let p = null; try { p = JSON.parse(localStorage.getItem("away") || "null"); } catch(e) {}
   if (!p) return;
   const gone = Date.now() - p.at; if (gone < 15000) return; // back too soon to have read anything
@@ -568,10 +573,10 @@ function drawDetail(){
   if (books.has(n.key)) w.appendChild(offlineSection(n));
   w.appendChild(link(!sitesOf(n).length && !cont ? "ابحث عنها" : n.chapter ? "أكمل القراءة" : "ابدأ القراءة", main, "btn primary wide"));
   const a = el("div", "acts row-3");
-  a.append(btn("btn", "+1 فصل", () => bump(n, 1)), Object.assign(btn("btn minus", "−1", () => bump(n, -1), "تراجع فصل"), {dir: "ltr"}), btn("btn", "🎤 تذكرة", () => recallSheet(n)));
+  a.append(btn("btn", "+1 فصل", () => bump(n, 1)), Object.assign(btn("btn minus", "−1", () => bump(n, -1), "تراجع فصل"), {dir: "ltr"}), btn("btn", "🎤 ملاحظة", () => noteSheet(n)));
   w.appendChild(a);
   sites.filter(s => s.site === "kol").forEach(s => w.appendChild(link(s.label, s.url)));
-  if (hasRecall(n) || n.alertEvery > 0) w.appendChild(recallBox(n));
+  w.appendChild(notesPanel(n));
   // description + translation
   const dp = el("section", "panel"), dr = el("div", "panel-head"); dr.appendChild(el("h2", "", "الوصف")); dp.appendChild(dr);
   const ar = (!!showAr[n.key] || !n.desc) && !!descAr;
@@ -859,6 +864,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (lib().length) handleLink({url: sp.get("url") || "", title: sp.get("title") || "", text: sp.get("text") || ""});
     else toast("استورد مكتبتك أولًا، ثم شارك الفصل مرة أخرى");
   }
+  rescueVoice().catch(() => {});
   checkReturn();
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") checkReturn(); });
 });

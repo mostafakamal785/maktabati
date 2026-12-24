@@ -123,10 +123,14 @@ async function catDesc(slug){
   return (await descFiles.get(k))[slug] || "";
 }
 // the English description with a button that translates it once and keeps the Arabic on this device
+// short Arabic summaries written by hand for hot novels no open source describes
+let HAND = null;
+const handDesc = async slug => { if (!HAND) try { const r = await fetch("catalog/hand.json", {cache: "no-cache"}); if (r.ok) HAND = (await r.json()).items; } catch(e) {} return (HAND || {})[slug] || ""; };
 function descBlock(slug, onEmpty){
   const box = el("div", "desc-box"); box.appendChild(el("p", "small", "جارٍ تحميل الوصف…"));
   catDesc(slug).then(async d => {
-    box.innerHTML = ""; if (!d){ if (onEmpty) onEmpty(box); return; }
+    if (!d){ const ar = await handDesc(slug); box.innerHTML = ""; if (ar){ const p = el("p", "p-desc", ar); p.dir = "rtl"; box.append(el("p", "h3", "الوصف"), p, el("p", "small", "ملخص بالعربية.")); } else if (onEmpty) onEmpty(box); return; }
+    box.innerHTML = "";
     const saved = meta["tr:" + slug];
     const p = el("p", "p-desc", saved || d); p.dir = saved ? "rtl" : "ltr";
     box.append(el("p", "h3", "الوصف"), p);
@@ -328,7 +332,7 @@ function drawCatDetail(page, it){
   a.append(g); w.appendChild(a);
   if (it.ar && it.ar[4]){ w.append(el("p", "h3", "الوصف"), el("p", "p-desc", it.ar[4]), el("p", "small", "الوصف من ترجمتها العربية على ملوك الروايات."), arLine(it.ar)); }
   else {
-    w.appendChild(descBlock(it.slug, box => box.appendChild(el("p", "small", "لا يوجد وصف لهذه الرواية بعد. تجده في صفحتها في novelping."))));
+    w.appendChild(descBlock(it.slug, box => { const t = tagsOf(it.slug).map(tagLabel); box.append(el("p", "h3", "عن الرواية"), el("p", "p-desc", (t.length ? "تدور حول: " + t.join("، ") + "." : "لم نجد وصفها بعد، ونبحث عنه كل يوم."))); }));
     if (it.ar) w.appendChild(arLine(it.ar));
   }
   if (page.opts.random) w.appendChild(randomActs(page, it));
