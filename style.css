@@ -330,3 +330,9 @@ button.num{border:1px solid var(--line);background:var(--surface2);border-radius
 .sheet-foot{position:sticky;bottom:calc(-18px - env(safe-area-inset-bottom,0px));margin-bottom:calc(-18px - env(safe-area-inset-bottom,0px));display:flex;gap:8px;padding:10px 0 calc(14px + env(safe-area-inset-bottom,0px));background:var(--surface);border-top:1px solid var(--line);z-index:1}
 .sheet-foot .btn.primary{flex:1}
 .card .btn.minus{flex:0 0 48px}
+
+/* looking after the library */
+.piled{color:var(--accent);font-weight:600}
+.stalled{color:var(--paused)}
+.cover.mini{width:44px;flex:0 0 44px;font-size:18px}
+.sheet-foot.tri .menu-grid{width:100%}

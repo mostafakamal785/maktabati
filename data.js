@@ -179,7 +179,7 @@ async function buildExport(){
   const translations = {}; Object.keys(meta).forEach(k => { if (k.startsWith("tr:")) translations[k] = meta[k]; });
   const positions = {}; if (typeof books !== "undefined") books.forEach((b, k) => { if (b.pos){ const c = b.toc.find(x => x.id === b.pos.id); if (c) positions[k] = {title: c.title, y: b.pos.y}; } });
   return {app: "maktabati", kind: "sync", version: 2, exportedAt: Date.now(), novels: all, shelves: meta.shelves || [], covers, voices: await exportVoices(),
-    state: {readLog: meta.readLog || {}, history: meta.history || [], discHide: meta.discHide || [], presets: (meta.presets || []).map(p => ({name: p.name, filters: p.filters})), viewed: meta.viewed || [], translations, positions, settings: {wants: meta.wants, siteTpl: meta.siteTpl, readSite: meta.readSite, askReturn: meta.askReturn}}};
+    state: {readLog: meta.readLog || {}, history: meta.history || [], discHide: meta.discHide || [], presets: (meta.presets || []).map(p => ({name: p.name, filters: p.filters})), viewed: meta.viewed || [], translations, positions, settings: {wants: meta.wants, siteTpl: meta.siteTpl, readSite: meta.readSite, askReturn: meta.askReturn, tasteFix: meta.tasteFix, triaged: meta.triaged, notTwins: meta.notTwins}}};
 }
 async function exportSync(){
   const data = await buildExport();
@@ -283,6 +283,10 @@ async function importState(s){
   if (!meta.siteTpl && isHttp(set.siteTpl) && set.siteTpl.includes("{slug}")) await setMeta("siteTpl", set.siteTpl);
   if (meta.readSite === undefined && set.readSite === "kol") await setMeta("readSite", "kol");
   if (meta.askReturn === undefined && typeof set.askReturn === "boolean") await setMeta("askReturn", set.askReturn);
+  const marks = (v, ok) => Object.fromEntries(Object.entries(v && typeof v === "object" && !Array.isArray(v) ? v : {}).filter(([, x]) => ok(x)));
+  if (!meta.tasteFix && set.tasteFix) await setMeta("tasteFix", marks(set.tasteFix, x => [-1, 0, 1].includes(x)));
+  if (set.triaged) await setMeta("triaged", {...marks(set.triaged, Number.isFinite), ...meta.triaged});
+  if (Array.isArray(set.notTwins)) await setMeta("notTwins", [...new Set([...(meta.notTwins || []), ...asList(set.notTwins)])]);
   if (Array.isArray(s.viewed)){ const seen = new Map(); [...(meta.viewed || []), ...s.viewed].filter(v => v && typeof v.slug === "string" && Number.isFinite(v.t)).sort((a, b) => b.t - a.t).forEach(v => { if (!seen.has(v.slug)) seen.set(v.slug, {slug: v.slug, t: v.t}); }); await setMeta("viewed", [...seen.values()].slice(0, 100)); }
   if (Array.isArray(s.discHide)) await setMeta("discHide", [...new Set([...(meta.discHide || []), ...asList(s.discHide)])]);
   if (Array.isArray(s.presets)){ const names = new Set((meta.presets || []).map(p => p.name)); await setMeta("presets", [...(meta.presets || []), ...s.presets.filter(p => p && typeof p.name === "string" && !names.has(p.name) && p.filters && typeof p.filters === "object")]); }

@@ -17,8 +17,9 @@ jobs:
         with:
           python-version: "3.12"
       - run: python catalog/build.py
+      - run: python catalog/pace.py || echo "pace.json kept as it was"
       # Arabic names and descriptions from ملوك الروايات; a failure there must not lose the main catalog
       - run: python catalog/arabic.py || echo "arabic.json kept as it was"
       - run: python catalog/classify.py
       - name: Commit if it changed
-        run: bash catalog/commit.sh "تحديث الفهرس الأسبوعي" catalog/catalog.json catalog/arabic.json catalog/class.json
+        run: bash catalog/commit.sh "تحديث الفهرس الأسبوعي" catalog/catalog.json catalog/arabic.json catalog/class.json catalog/pace.json

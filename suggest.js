@@ -46,10 +46,15 @@ function tasteFrom(list){
 }
 // learnt once, and again only when the library or the catalog's tags change
 let tasteMemo = {};
-function learnTaste(){
-  const sig = librarySig() + ":" + lib().map(n => n.status[0] + (n.blocked ? "x" : "") + (n.rating || 0) + ((n.why || {}).t || "")).join("");
-  if (tasteMemo.sig !== sig || tasteMemo.cat !== CAT || tasteMemo.tags !== TAGS || tasteMemo.cls !== CLASS) tasteMemo = {sig, cat: CAT, tags: TAGS, cls: CLASS, taste: tasteFrom(lib()), scores: new Map()};
-  return tasteMemo.taste;
+// raw: as learnt, before your corrections in «ذوقي» (1 liked, -1 disliked, 0 does not matter)
+function learnTaste(raw){
+  const fix = meta.tasteFix || {}, sig = librarySig() + ":" + JSON.stringify(fix) + lib().map(n => n.status[0] + (n.blocked ? "x" : "") + (n.rating || 0) + ((n.why || {}).t || "")).join("");
+  if (tasteMemo.sig !== sig || tasteMemo.cat !== CAT || tasteMemo.tags !== TAGS || tasteMemo.cls !== CLASS || tasteMemo.pace !== PACE){
+    const learnt = tasteFrom(lib()), taste = learnt && new Map(learnt);
+    if (taste) Object.entries(fix).forEach(([k, v]) => { if (!v) taste.delete(k); else { const e = taste.get(k) || {sum: 0, n: 1, kept: v > 0 ? 1 : 0}; taste.set(k, {...e, w: v * 0.6, fixed: true}); } });
+    tasteMemo = {sig, cat: CAT, tags: TAGS, cls: CLASS, pace: PACE, raw: learnt, taste, scores: new Map()};
+  }
+  return raw ? tasteMemo.raw : tasteMemo.taste;
 }
 // {score, good, bad}: the traits that pull it up and down, strongest first
 function fitTraits(all, taste){
@@ -57,7 +62,7 @@ function fitTraits(all, taste){
   all.forEach((label, k) => { const e = taste.get(k); if (e) found.push({label, key: k, ...e}); });
   const score = found.length ? found.reduce((s, e) => s + e.w, 0) / Math.sqrt(found.length + 1) : 0;
   const pick = (list) => list.filter(e => !seen.has(e.label) && seen.add(e.label));
-  return {score, good: pick(found.filter(e => e.w > 0.12 && e.kept / e.n >= 0.5).sort((a, b) => b.w - a.w)).slice(0, 2), bad: pick(found.filter(e => e.w < -0.12 && e.kept / e.n < 0.5).sort((a, b) => a.w - b.w)).slice(0, 1)};
+  return {score, good: pick(found.filter(e => e.w > 0.12 && (e.fixed || e.kept / e.n >= 0.5)).sort((a, b) => b.w - a.w)).slice(0, 2), bad: pick(found.filter(e => e.w < -0.12 && (e.fixed || e.kept / e.n < 0.5)).sort((a, b) => a.w - b.w)).slice(0, 1)};
 }
 const fit = (n, taste) => fitTraits(traits(n), taste);
 // scores catalog novels against your taste, with a small push for the much-read; null while there is too little to go by
@@ -67,7 +72,7 @@ function tasteScorer(){
   return it => {
     let v = memo.get(it.slug); if (v !== undefined) return v;
     let s = 0, k = 0; itemTraits(it).forEach((l, key) => { const e = taste.get(key); if (e){ s += e.w; k++; } });
-    v = (k ? s / Math.sqrt(k + 1) : -0.2) + 0.3 * (1 - Math.log(it.rank + 1) / size); memo.set(it.slug, v); return v;
+    v = (k ? s / Math.sqrt(k + 1) : -0.2) + 0.3 * (1 - Math.log(it.rank + 1) / size) - (stalled(it) ? 0.35 : 0); memo.set(it.slug, v); return v;
   };
 }
 
@@ -166,8 +171,9 @@ function drawNext(page){
   // the ones you put aside were chosen already; the limits are for what you have not started
   const waiting = lib().filter(n => n.status === nextMode && !nextSkip.has(n.key)), fits = waiting.filter(n => nextMode === "paused" || nextShort || suitsNovel(n)), out = waiting.length - fits.length;
   w.appendChild(btn("link", wantsLine(), wantsSheet));
+  const tools = el("div", "acts"), wait = nextMode === "planned" ? triageList().length : 0; tools.appendChild(btn("btn", "ذوقي", tasteSheet)); if (wait >= 5) tools.appendChild(btn("btn", "راجع المؤجلة خمسا خمسا", triageSheet)); w.appendChild(tools);
   if (out || nextShort) w.appendChild(btn("btn", nextShort ? "أخفِ ما لا يناسب شروطي" : "أخفيت " + out + " من المؤجلة، أظهرها", () => { nextShort = !nextShort; drawNext(page); }));
-  const list = fits.map(n => [n, fit(n, taste)]).sort((a, b) => b[1].score - a[1].score).slice(0, 10);
+  const list = fits.map(n => { const m = fit(n, taste); if (stalled(catFor(n))) m.score -= 0.35; return [n, m]; }).sort((a, b) => b[1].score - a[1].score).slice(0, 10);
   const left = unexplained().length; if (left >= 3) w.appendChild(btn("btn", "علّمني لماذا تركت " + left + " رواية", whyRound));
   if (!list.length){ w.appendChild(el("p", "sub", "لا روايات هنا.")); return; }
   list.forEach(([n, f]) => {
@@ -176,8 +182,10 @@ function drawNext(page){
     const body = el("div", "body"), open = btn("open", "", () => detail(n.key)), t = el("h3", "title", n.title); t.dir = "auto"; open.appendChild(t); body.appendChild(open);
     const cat = catFor(n), total = totalOf(n);
     body.appendChild(el("p", "small", [n.chapter ? "وصلت إلى " + n.chapter : "", total ? total + " فصل" : "", cat ? (cat.full ? "مكتملة" : "مستمرة") : ""].filter(Boolean).join(" · ")));
-    f.good.forEach(e => body.appendChild(el("p", "small why", "✓ " + e.label + ": تابعت " + e.kept + " من " + e.n)));
-    f.bad.forEach(e => body.appendChild(el("p", "small why-not", "لكن " + e.label + ": تركت " + (e.n - e.kept) + " من " + e.n)));
+    const pt = paceText(cat); if (pt) body.appendChild(el("p", "small" + (stalled(cat) ? " why-not" : ""), pt));
+    if (n.status === "paused" && leftChapters(n)) body.appendChild(el("p", "small piled", "تراكم بعدك " + chaptersText(leftChapters(n))));
+    f.good.forEach(e => body.appendChild(el("p", "small why", "✓ " + e.label + (e.fixed ? "" : ": تابعت " + e.kept + " من " + e.n))));
+    f.bad.forEach(e => body.appendChild(el("p", "small why-not", "لكن " + e.label + (e.fixed ? "" : ": تركت " + (e.n - e.kept) + " من " + e.n))));
     const a = el("div", "acts"), go = el("a", "btn primary", n.chapter ? "أكملها" : "ابدأها"); go.href = readLink(n); go.target = "_blank"; go.rel = "noopener";
     readingLink(go, n).addEventListener("click", async () => { const was = n.status; n.status = "reading"; await save(n); toast("صارت «" + STATUS.reading + "»", "تراجع", async () => { n.status = was; await save(n); drawNext(page); }); });
     a.append(go, n.queue ? Object.assign(btn("btn", "في التالي ✓"), {disabled: true}) : btn("btn", "التالي", async () => { await setQueue(n, "add"); drawNext(page); }), btn("btn", "ليست الآن", () => { nextSkip.add(n.key); drawNext(page); }), btn("btn thumb-down", "👎", () => dislike(n), "لم تعجبني، لا تظهرها ثانية: " + n.title));

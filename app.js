@@ -36,7 +36,7 @@ function idb(store, mode, op){
 const putCover = (k, blob) => idb("covers", "readwrite", s => s.put(blob, k));
 const setMeta = (k, v) => { meta[k] = v; return idb("meta", "readwrite", s => s.put(v, k)); };
 
-const BIG_META = ["draftVoice", "catalog", "class", "tags", "fresh", "arabic", "trending", "avoid", "length"];
+const BIG_META = ["draftVoice", "catalog", "class", "tags", "fresh", "arabic", "trending", "avoid", "length", "pace"];
 async function bigMeta(k){ if (meta[k] === undefined){ const v = await idb("meta", "readonly", s => s.get(k)); if (meta[k] === undefined) meta[k] = v; } return meta[k]; }
 async function loadAll(keepCovers){
   all = adopt(await idb("novels", "readonly", s => s.getAll()));
@@ -243,6 +243,7 @@ const SORTS = {
   progress: (a, b) => (totalOf(b) ? b.chapter / totalOf(b) : -1) - (totalOf(a) ? a.chapter / totalOf(a) : -1),
   left: (a, b) => (totalOf(a) ? totalOf(a) - a.chapter : 1e9) - (totalOf(b) ? totalOf(b) - b.chapter : 1e9),
   added: (a, b) => (b.createdAt||0) - (a.createdAt||0),
+  piled: (a, b) => leftChapters(b) - leftChapters(a),
   fresh: (a, b) => newChapters(b) - newChapters(a) || (b.lastReadAt||0) - (a.lastReadAt||0),
 };
 function render(){
@@ -346,7 +347,8 @@ function card(n){
   body.appendChild(a);
   const m = el("div", "meta");
   const fresh = newChapters(n); if (fresh) m.appendChild(el("span", "new-ch", "+" + fresh + " جديد"));
-  const left = n.status === "reading" ? leftChapters(n) : 0; if (left) m.appendChild(el("span", "", "متبقٍ " + left + " فصل"));
+  const left = n.status === "reading" || n.status === "paused" ? leftChapters(n) : 0; if (left) m.appendChild(n.status === "paused" ? el("span", "piled", "تراكم " + chaptersText(left)) : el("span", "", "متبقٍ " + left + " فصل"));
+  if (["reading", "paused", "planned"].includes(n.status) && stalled(catFor(n))) m.appendChild(el("span", "stalled", paceText(catFor(n))));
   const arabic = sitesOf(n).find(s => s.site === "kol"); if (arabic){ const l = el("a", "ar-link", "عربي حتى " + arFor(n)[5]); l.href = arabic.url; l.target = "_blank"; l.rel = "noopener"; m.appendChild(readingLink(l, n)); }
   if (hasRecall(n)) m.appendChild(btn("recall-mark", "📝 ملاحظاتي " + liveNotes(n).length, () => detail(n.key)));
   if (n.rating > 0) m.appendChild(el("span", "stars", "★".repeat(n.rating) + "☆".repeat(5 - n.rating)));
@@ -586,6 +588,7 @@ function drawDetail(){
   head.appendChild(ht); w.appendChild(head);
   w.appendChild(progress(n));
   const pace = paceLine(n); if (pace) w.appendChild(pace);
+  const still = n.status !== "done" && paceText(catFor(n)); if (still) w.appendChild(el("p", "small" + (stalled(catFor(n)) ? " why-not" : ""), still));
   // one big way back into the novel, then what you do after reading; everything rare waits under «المزيد»
   const cont = chapterLink(n), main = cont && !passed(n) ? cont : mainUrl(n), sites = sitesOf(n).filter(s => s.url !== main);
   const link = (text, url, cls = "btn") => { const l = el("a", cls, text); l.href = url; l.target = "_blank"; l.rel = "noopener"; return readingLink(l, n); };
@@ -771,9 +774,9 @@ function menuSheet(){
     const g = el("div", "menu-grid"); rows.filter(Boolean).forEach(([label, fn, cls]) => g.appendChild(btn("btn" + (cls ? " " + cls : ""), label, fn)));
     f.append(el("p", "section-title", title), g); if (note) f.appendChild(el("p", "small", note)); return g;
   };
-  const see = toSee().length, no = blockedList().length, loose = CAT ? L.filter(n => !catFor(n) && n.catSlug !== "-").length : 0, c = cloud();
-  part("القراءة", [["ماذا أقرأ بعدها؟", go(nextPage, 80)], ["ذكّرني برواية", go(forgotten, 80)], see && ["🔖 أرجع لها (" + see + ")", go(seeSheet, 80)], ["سجل القراءة", go(() => historySheet())], ["الإحصاءات", go(statsSheet)]]);
-  part("مكتبتي", [["إضافة عدة روايات", go(bulkSheet)], ["تحديد عدة روايات", go(() => { setTab("lib"); if (!sel) startSelect(null); })], ["إدارة القوائم", go(shelvesSheet)], loose && ["ربط بالفهرس (" + loose + ")", go(unlinkedSheet)], no && ["👎 لم تعجبني (" + no + ")", go(blockedSheet, 80)]]);
+  const see = toSee().length, no = blockedList().length, same = twins().length, loose = CAT ? L.filter(n => !catFor(n) && n.catSlug !== "-").length : 0, c = cloud();
+  part("القراءة", [["ماذا أقرأ بعدها؟", go(nextPage, 80)], ["راجع المؤجلة", go(triageSheet, 80)], ["ذوقي", go(tasteSheet, 80)], ["ذكّرني برواية", go(forgotten, 80)], see && ["🔖 أرجع لها (" + see + ")", go(seeSheet, 80)], ["سجل القراءة", go(() => historySheet())], ["الإحصاءات", go(statsSheet)]]);
+  part("مكتبتي", [["إضافة عدة روايات", go(bulkSheet)], ["تحديد عدة روايات", go(() => { setTab("lib"); if (!sel) startSelect(null); })], ["إدارة القوائم", go(shelvesSheet)], same && ["مكررة؟ (" + same + ")", go(twinsSheet, 80)], loose && ["ربط بالفهرس (" + loose + ")", go(unlinkedSheet)], no && ["👎 لم تعجبني (" + no + ")", go(blockedSheet, 80)]]);
   part("النسخ الاحتياطي والمزامنة", [[c ? "النسخ التلقائي ✓" : "نسخ تلقائي", go(cloudSheet), c ? "" : "primary"], ["تصدير ملف", () => { back(); exportSync(); }], ["استيراد ملف", () => { back(); $("#fileIn").click(); }],
     meta.undoImport && ["تراجع عن آخر استيراد", go(async () => { if (await ask("يرجع ما غيّره استيراد " + ago(meta.undoImport.t) + " إلى ما كان قبله، إلا ما قرأته أو غيّرته بعده. متابعة؟")) await undoImport(); }, 80)]],
     (c && c.at ? "آخر نسخة تلقائية: " + ago(c.at) + "." : meta.lastExport ? "آخر تصدير: " + ago(meta.lastExport) + "." : "مكتبتك محفوظة في هذا الجهاز فقط.") + " الملف ينقل مكتبتك إلى جهاز آخر، ولا ينقل فصول EPUB.");

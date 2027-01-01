@@ -26,16 +26,18 @@ async function readExtras(){
   if (!CLASS && await bigMeta("class")){ CLASS = meta.class; changed = true; }
   if (!AVOID && await bigMeta("avoid")){ AVOID = meta.avoid; changed = true; }
   if (!LENGTHS && await bigMeta("length")) LENGTHS = meta.length;
+  if (!PACE && await bigMeta("pace")) PACE = meta.pace;
   if (Date.now() - extraLoaded < 600000) return changed;
   extraLoaded = Date.now();
-  const [tags, trend, cls, site, avoid, len] = await Promise.all(["tags", "trending", "class", "site", "avoid", "length"].map(loadExtra));
+  const [tags, trend, cls, site, avoid, len, pace] = await Promise.all(["tags", "trending", "class", "site", "avoid", "length", "pace"].map(loadExtra));
+  if (pace) PACE = pace;
   if (avoid) AVOID = avoid;
   if (len) LENGTHS = len;
   if (site) SITE = site;
   if (cls) CLASS = cls;
   if (tags) TAGS = tags;
   if (trend) setTrend(trend);
-  return changed || !!(tags || trend || cls || avoid || len);
+  return changed || !!(tags || trend || cls || avoid || len || pace);
 }
 function setTrend(d){ TREND = d; trendBy = new Map(); }
 // catalog slug -> the sites it is hot on, its place in each, and the day it entered (from novelping when it is there)

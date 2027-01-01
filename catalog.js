@@ -325,6 +325,7 @@ function drawCatDetail(page, it){
   if (it.genres.length){ const tg = el("div", "tags"); it.genres.forEach(g => tg.appendChild(el("span", "tag", genreLabel(g)))); ht.appendChild(tg); }
   const sl = shelfLine(it.slug); if (sl) ht.appendChild(sl);
   ht.appendChild(el("p", "sub", (it.latest ? "آخر فصل " + it.latest.toLocaleString("ar") + " · " : "") + (it.full ? "مكتملة" : "مستمرة")));
+  const pt = paceText(it); if (pt) ht.appendChild(el("p", "small" + (stalled(it) ? " why-not" : ""), pt));
   if (!it.unranked) ht.appendChild(el("p", "small", "رقم " + (it.rank + 1).toLocaleString("ar") + " في الأكثر قراءة على novelping"));
   head.append(cv, ht); w.appendChild(head);
   const a = el("div", "acts"); const mine = inLibrary(it);

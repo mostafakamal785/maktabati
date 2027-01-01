@@ -17,8 +17,9 @@ jobs:
         with:
           python-version: "3.12"
       - run: python catalog/fresh.py || echo "fresh.json kept as it was"
+      - run: python catalog/pace.py || echo "pace.json kept as it was"
       - run: python catalog/trending.py || echo "trending.json kept as it was"
       - run: python catalog/descs.py --hot || echo "descriptions kept as they were"
       - run: python catalog/site.py   # is the reading site still at its address?
       - name: Commit if it changed
-        run: bash catalog/commit.sh "Update chapters and trending" catalog/desc catalog/fresh.json catalog/trending.json catalog/site.json
+        run: bash catalog/commit.sh "Update chapters and trending" catalog/desc catalog/fresh.json catalog/pace.json catalog/trending.json catalog/site.json
