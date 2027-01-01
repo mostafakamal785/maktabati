@@ -253,7 +253,7 @@ async function openReader(key){
     if (!last) await go(at + 1);
     if (c.num > was){
       n.chapter = c.num; if (isFinished(n, c.num)) n.status = "done"; else if (n.status !== "done") n.status = "reading";
-      n.lastReadAt = Date.now(); markSeen(n); n.queue = null; logRead(c.num - was); await save(n);
+      n.lastReadAt = Date.now(); markSeen(n); n.queue = null; logRead(!was && c.num > 20 ? 0 : c.num - was); await save(n);
     }
     if (last){ toast("وصلت إلى آخر فصل محفوظ"); back(); }
   }

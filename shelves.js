@@ -81,6 +81,7 @@ function shelfLine(slug){
   if (c.cat !== "x") parts.push((c.est ? "≈ " : "") + SHELF[c.cat]);
   if (c.lead !== "u") parts.push(c.lead === "m" ? "بطل" : "بطلة");
   if (ORIGIN[c.origin]) parts.push(ORIGIN[c.origin]);
+  const it = catBy.slug.get(slug); if (it && it.latest && it.latest < wants().min && longEnough(slug, it.latest)) parts.push("فصول طويلة");
   if (c.votes) parts.push("★ " + c.rating.toFixed(1) + " (" + c.votes.toLocaleString("ar") + ")");
   return parts.length ? el("p", "small shelf-line", parts.join(" · ")) : null;
 }

@@ -30,7 +30,7 @@ def series(page):
     d = re.search(r'itemprop="description"[^>]*>(.*?)</div>', page, re.S)
     # paragraphs kept as line breaks; long synopses cut at a sentence near 700 characters
     desc = "\n".join(x for x in (text(p) for p in re.findall(r"<p[^>]*>(.*?)</p>", d.group(1), re.S)) if x) if d else ""
-    if len(desc) > 700: desc = desc[:700].rsplit(".", 1)[0].rsplit("،", 1)[0] + "…"
+    if len(desc) > 700: desc = desc[:700].rsplit("." if "." in desc[:700] else "،", 1)[0] + "…"
     g = re.search(r'class="kol-series-editorial__genres">(.*?)</div></div>', page, re.S)
     genres = [text(x) for x in re.findall(r"<a[^>]*>(.*?)</a>", g.group(1), re.S)] if g else []
     nums = [int(x) for x in re.findall(r'data-kol-chapter-number="(\d+)"', page)]

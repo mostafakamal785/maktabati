@@ -31,7 +31,7 @@ function rankRow(it, place, e){
 // a compact line with its own add button
 function pickRow(it, after){
   const r = el("div", "pick-row"); r.dataset.slug = it.slug; const open = btn("pick-open", "", () => catDetail(it)), k = classOf(it.slug), body = el("span", "rank-body"), mine = inLibrary(it);
-  const t = el("span", "rank-title", it.title); t.dir = "auto"; body.append(t, el("span", "small", [k.cat && k.cat !== "x" ? SHELF[k.cat] : it.genres[0], it.latest ? it.latest.toLocaleString("ar") + " فصل" : "", k.votes >= 5 ? "★ " + k.rating : ""].filter(Boolean).join(" · ")));
+  const t = el("span", "rank-title", it.title); t.dir = "auto"; body.append(t, el("span", "small", [k.cat && k.cat !== "x" ? SHELF[k.cat] : it.genres[0], it.latest ? it.latest.toLocaleString("ar") + " فصل" : "", k.votes >= 5 ? "★ " + k.rating.toFixed(1) : ""].filter(Boolean).join(" · ")));
   open.append(thumb(it), body);
   r.append(open, mine ? btn("btn", "✓", () => detail(mine.key), "في مكتبتك، افتحها") : btn("btn", "+", () => addFromCatalog(it, after), "أضف " + it.title)); return r;
 }
@@ -60,9 +60,10 @@ function drawHome(list){
   followPanel(list);
   // picked once and kept: working out the pool goes through the whole catalog
   const sig = cview.lead + "|" + !!tasteMemo.taste + !!TAGS + !!CLASS;
-  if (!homePick || homePick.sig !== sig || homePick.items.some(it => catBy.slug.get(it.slug) !== it || hidden.has(it.slug) || inLibrary(it))){ const pool = discPoolFor(leadOk); homePick = {sig, items: pool.length >= 8 ? discPick(pool, 8) : []}; homePick.sig = cview.lead + "|" + !!tasteMemo.taste + !!TAGS + !!CLASS; }
+  if (!homePick || homePick.sig !== sig || homePick.items.some(it => catBy.slug.get(it.slug) !== it || !suits(it) || hidden.has(it.slug) || inLibrary(it))){ const pool = discPoolFor(leadOk); homePick = {sig, items: pool.length >= 8 ? discPick(pool, 8) : []}; homePick.sig = cview.lead + "|" + !!tasteMemo.taste + !!TAGS + !!CLASS; }
   if (homePick.items.length){
     const p = panel(lib().length ? "قد تناسبك" : "من الأكثر قراءة", "بدّل ⟳", () => { homePick = null; const y = window.scrollY; renderCatalog(); window.scrollTo(0, y); });
+    p.appendChild(btn("link", wantsLine(), wantsSheet));
     const g = el("div", "cover-grid"), taste = learnTaste(); homePick.items.forEach(it => { const why = taste && fitTraits(itemTraits(it), taste).good[0]; g.appendChild(coverTile(it, why ? why.label : "")); }); p.appendChild(g);
     const left = unexplained().length; if (left >= 3) p.appendChild(btn("link", "تركت " + left + " رواية. أخبرني لماذا فتتحسن الاقتراحات", whyRound)); list.appendChild(p);
   }
@@ -102,11 +103,11 @@ function presetMatches(p){
 const ready = () => CAT && TAGS && CLASS; // before the tags arrive everything would look new later
 const newsMemo = new Map();
 function presetNews(p){
-  if (!ready()) return null; const seen = (meta.presetSeen || {})[p.name], m = newsMemo.get(p.name), stamp = chaptersAsOf() + TAGS.updatedAt + CLASS.updatedAt + lib().length + ":" + (meta.discHide || []).length;
+  if (!ready()) return null; const seen = (meta.presetSeen || {})[p.name], m = newsMemo.get(p.name), stamp = chaptersAsOf() + TAGS.updatedAt + CLASS.updatedAt + lib().length + ":" + hiddenSet().size + ":" + wants().avoid + (AVOID ? AVOID.updatedAt : "");
   if (m && m.seen === seen && m.stamp === stamp && m.filters === p.filters) return m.items;
   const all = presetMatches(p); if (!seen){ markSeenPreset(p, all); return []; }
   const known = new Set(seen), hidden = hiddenSet(), keep = mineIdx; mineIdx = buildMine();
-  const items = all.filter(it => !known.has(slugNo(it.slug)) && !hidden.has(it.slug) && !inLibrary(it)); mineIdx = keep;
+  const items = all.filter(it => !known.has(slugNo(it.slug)) && !hidden.has(it.slug) && !unwanted(it.slug) && !inLibrary(it)); mineIdx = keep;
   newsMemo.set(p.name, {seen, stamp, filters: p.filters, items}); return items;
 }
 const markSeenPreset = (p, all = presetMatches(p)) => setMeta("presetSeen", {...meta.presetSeen, [p.name]: Uint32Array.from(all, it => slugNo(it.slug))});
@@ -138,7 +139,7 @@ function readyFilters(){
   // what you leave most, by the site's genres (seen in many of your novels)
   const names = new Map(CAT.genres.map(g => [g.toLowerCase(), g]));
   const bad = [...taste].filter(([k, e]) => k.startsWith("g:") && names.has(k.slice(2)) && e.n >= 10 && e.w < -0.2 && e.kept / e.n < 0.4).sort((a, b) => a[1].w - b[1].w).slice(0, 2).map(([k]) => names.get(k.slice(2)));
-  const base = {genres: [], notGenres: bad, anyGenre: false, tags: [], notTags: [], state: "all", min: 100, max: 0, arOnly: false, sort: "rank", cat: "", lead: "", origin: "", minRate: 0};
+  const base = {genres: [], notGenres: bad, anyGenre: false, tags: [], notTags: [], state: "all", min: wants().min, max: 0, arOnly: false, sort: "rank", cat: "", lead: "", origin: "", minRate: 0};
   return tags.filter(([, e]) => e.w > 0.05).sort((a, b) => b[1].w * Math.sqrt(b[1].n) - a[1].w * Math.sqrt(a[1].n)).slice(0, 3).map(([k]) => ({...base, tags: [k]}));
 }
 function followPanel(list){

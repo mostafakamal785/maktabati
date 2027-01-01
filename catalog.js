@@ -135,7 +135,7 @@ function descBlock(slug, onEmpty){
     const p = el("p", "p-desc", saved || d); p.dir = saved ? "rtl" : "ltr";
     box.append(el("p", "h3", "الوصف"), p);
     const row = el("div", "acts"); box.appendChild(row);
-    const src = el("p", "small", "الوصف من freewebnovel."); box.appendChild(src);
+    const src = el("p", "small", "الوصف من مواقع الروايات."); box.appendChild(src);
     if (saved){ row.appendChild(btn("btn", "الأصل الإنجليزي", () => { const ar = p.dir === "rtl"; p.textContent = ar ? d : saved; p.dir = ar ? "ltr" : "rtl"; })); return; }
     const b = btn("btn", "ترجمة للعربية", async () => {
       if (!navigator.onLine){ toast("الترجمة تحتاج إنترنت"); return; }
@@ -263,7 +263,7 @@ const discPool = () => discPoolFor(it => (!disc.genre || it.genres.includes(disc
 function discPoolFor(ok){
   const keep = mineIdx; mineIdx = buildMine(); const sc = forYouScore();
   const hide = hiddenSet();
-  const items = [...catBy.slug.values()].filter(it => !inLibrary(it) && !hide.has(it.slug) && ok(it));
+  const items = [...catBy.slug.values()].filter(it => !inLibrary(it) && !hide.has(it.slug) && suits(it) && ok(it));
   mineIdx = keep;
   return items.sort((a, b) => sc(b) - sc(a) || a.rank - b.rank).slice(0, 300);
 }
@@ -322,7 +322,7 @@ function drawCatDetail(page, it){
   const t = el("h2", "p-title", it.title); t.dir = "auto"; ht.appendChild(t);
   if (it.ar) ht.appendChild(el("p", "p-title-ar", it.ar[1]));
   if (it.author) ht.appendChild(el("p", "sub", "المؤلف: " + it.author));
-  if (it.genres.length){ const tg = el("div", "tags"); it.genres.forEach(g => tg.appendChild(el("span", "tag", g))); ht.appendChild(tg); }
+  if (it.genres.length){ const tg = el("div", "tags"); it.genres.forEach(g => tg.appendChild(el("span", "tag", genreLabel(g)))); ht.appendChild(tg); }
   const sl = shelfLine(it.slug); if (sl) ht.appendChild(sl);
   ht.appendChild(el("p", "sub", (it.latest ? "آخر فصل " + it.latest.toLocaleString("ar") + " · " : "") + (it.full ? "مكتملة" : "مستمرة")));
   if (!it.unranked) ht.appendChild(el("p", "small", "رقم " + (it.rank + 1).toLocaleString("ar") + " في الأكثر قراءة على novelping"));
@@ -333,13 +333,14 @@ function drawCatDetail(page, it){
   else a.appendChild(btn("btn primary", "+ أضف إلى مكتبتي", () => addFromCatalog(it, () => { drawCatDetail(page, it); if (page.opts.random) page.opts.random(); }, page.opts.shared)));
   const sh = page.opts.shared; if (sh && sh.ch && !mine) w.appendChild(el("p", "small", "الرابط الذي شاركته على الفصل " + sh.ch + "، ويُسجَّل عند الإضافة."));
   const g = el("a", "btn", "ابحث عنها في Google"); g.href = "https://www.google.com/search?q=" + encodeURIComponent(it.title + " novel"); g.target = "_blank"; g.rel = "noopener";
-  readSites({slug: it.slug, ar: it.ar}).forEach(s => { const l = el("a", "btn", s.label); l.href = s.url; l.target = "_blank"; l.rel = "noopener"; a.appendChild(l); });
-  a.append(g); if (!(mine && mine.blocked)) a.appendChild(dislikeBtn(it, true)); w.appendChild(a);
+  readSites({slug: it.slug, ar: it.ar}).forEach(s => { const l = el("a", "btn", s.site === "main" ? "اقرأ في " + s.label : s.label); l.href = s.url; l.target = "_blank"; l.rel = "noopener"; a.appendChild(l); });
+  if (!(mine && mine.blocked)) a.appendChild(dislikeBtn(it, true)); w.appendChild(a);
   if (it.ar && it.ar[4]){ w.append(el("p", "h3", "الوصف"), el("p", "p-desc", it.ar[4]), el("p", "small", "الوصف من ترجمتها العربية على ملوك الروايات."), arLine(it.ar)); }
   else {
     w.appendChild(descBlock(it.slug, box => { const t = tagsOf(it.slug).map(tagLabel); box.append(el("p", "h3", "عن الرواية"), el("p", "p-desc", (t.length ? "تدور حول: " + t.join("، ") + "." : "لم نجد وصفها بعد، ونبحث عنه كل يوم."))); }));
     if (it.ar) w.appendChild(arLine(it.ar));
   }
+  const ga = el("div", "acts"); ga.appendChild(g); w.appendChild(ga);
   if (page.opts.random) w.appendChild(randomActs(page, it));
   w.appendChild(similarSection(it));
 }

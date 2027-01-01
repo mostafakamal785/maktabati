@@ -122,8 +122,35 @@ function whyRound(){
   paint();
 }
 
+/* ---------- what is never suggested: novels too short for your pace, and themes you do not want ---------- */
+let AVOID = null, LENGTHS = null; // avoid.json: slug -> letters; length.json: slug -> words in one of its chapters
+const THEMES = [["b", "ياوي (BL)"], ["g", "يوري (GL)"], ["f", "فوتاناري"], ["t", "بطل يتحول إلى أنثى"]];
+const wants = () => ({min: 300, avoid: "bgft", ...(meta.wants || {})});
+const USUAL_WORDS = 1450; // the middle of the chapters measured
+// the length in chapters of the usual size: 200 chapters of 2,900 words read like 400
+function fullLength(slug, chapters){ const w = LENGTHS && LENGTHS.items[slug]; return w ? Math.round(chapters * Math.min(w, 5000) / USUAL_WORDS) : chapters; }
+const longEnough = (slug, chapters) => Math.max(chapters, fullLength(slug, chapters)) >= wants().min;
+const GENRE_MARK = {"yaoi": "b", "shounen ai": "b", "lgbt+": "b", "yuri": "g", "shoujo ai": "g", "gender bender": "t"};
+function unwanted(slug){ const it = AVOID ? null : catBy.slug.get(slug), marks = AVOID ? AVOID.items[slug] || "" : it ? it.genres.map(g => GENRE_MARK[g.toLowerCase()] || "").join("") : "", no = wants().avoid; return [...marks].some(k => no.includes(k)); }
+const suits = it => !unwanted(it.slug) && longEnough(it.slug, it.latest);
+// a novel you saved: one the catalog does not know, or without a chapter count, is given the benefit of the doubt
+function suitsNovel(n){ const c = catFor(n), total = totalOf(n); return !c || !unwanted(c.slug) && (!total || longEnough(c.slug, total)); }
+function wantsLine(){ const w = wants(); return (w.min ? "من " + w.min + " فصل فأكثر" : "بأي طول") + (w.avoid ? "، وبلا " + w.avoid.length + (w.avoid.length > 2 ? " أنواع" : " نوع") + " لا تحبها" : "") + ". غيّر"; }
+function wantsSheet(){
+  const f = sheet("ما لا أقترحه عليك"), body = el("div", "f-body"); f.appendChild(body);
+  const set = async change => { await setMeta("wants", {...wants(), ...change}); homePick = null; lastSimilar = {}; paint(); };
+  const paint = () => {
+    body.innerHTML = ""; const w = wants(), s = document.createElement("select"), l = el("label", "f", "أقل عدد فصول");
+    [0, 100, 200, 300, 500, 800, 1000].forEach(v => { const o = el("option", "", v ? v + " فصل" : "بلا حد"); o.value = v; s.appendChild(o); }); s.value = w.min; s.onchange = () => set({min: +s.value}); l.appendChild(s);
+    body.append(l, el("p", "small", "الرواية الأقصر تبقى في الاقتراحات إن كانت فصولها طويلة بما يعوض العدد، متى عرفنا طول فصولها."), el("p", "section-title", "أنواع لا تظهر"));
+    const g = el("div", "grid-opts"); THEMES.forEach(([k, t]) => { const on = w.avoid.includes(k), b = btn("shelf-toggle", t, () => set({avoid: on ? w.avoid.replace(k, "") : w.avoid + k})); b.setAttribute("aria-pressed", on); g.appendChild(b); });
+    body.append(g, el("p", "small", "يشمل هذا: قد تناسبك، واكتشف، ومقترحة لك، والمشابهة، وماذا أقرأ بعدها. وتجد الباقي في الفهرس بالبحث والتصفح."), btn("btn primary", "تم", () => { back(); setTimeout(() => { render(); const p = document.querySelector(".page.next"); if (p) drawNext(p); }, 60); }));
+  };
+  paint();
+}
+
 /* ---------- the page ---------- */
-let nextMode = "planned"; const nextSkip = new Set();
+let nextMode = "planned", nextShort = false; const nextSkip = new Set();
 function nextPage(){
   const page = el("div", "page next"); page.setAttribute("role", "dialog"); page.setAttribute("aria-modal", "true");
   pushLayer(page); drawNext(page);
@@ -136,7 +163,11 @@ function drawNext(page){
   const taste = learnTaste();
   if (!taste){ w.appendChild(el("p", "sub", "أحتاج أن تكمل روايات وتترك أخرى أكثر حتى أعرف ذوقك.")); return; }
   w.appendChild(el("p", "small", "مرتبة بحسب ما تابعته وما تركته، والحساب كله في جهازك."));
-  const list = lib().filter(n => n.status === nextMode && !nextSkip.has(n.key)).map(n => [n, fit(n, taste)]).sort((a, b) => b[1].score - a[1].score).slice(0, 10);
+  // the ones you put aside were chosen already; the limits are for what you have not started
+  const waiting = lib().filter(n => n.status === nextMode && !nextSkip.has(n.key)), fits = waiting.filter(n => nextMode === "paused" || nextShort || suitsNovel(n)), out = waiting.length - fits.length;
+  w.appendChild(btn("link", wantsLine(), wantsSheet));
+  if (out || nextShort) w.appendChild(btn("btn", nextShort ? "أخفِ ما لا يناسب شروطي" : "أخفيت " + out + " من المؤجلة، أظهرها", () => { nextShort = !nextShort; drawNext(page); }));
+  const list = fits.map(n => [n, fit(n, taste)]).sort((a, b) => b[1].score - a[1].score).slice(0, 10);
   const left = unexplained().length; if (left >= 3) w.appendChild(btn("btn", "علّمني لماذا تركت " + left + " رواية", whyRound));
   if (!list.length){ w.appendChild(el("p", "sub", "لا روايات هنا.")); return; }
   list.forEach(([n, f]) => {
@@ -166,8 +197,8 @@ window.addEventListener("scroll", () => {
 /* ---------- the reading site stopped answering, or moved ---------- */
 let SITE = null;
 function siteNotice(w){
-  if (!SITE || SITE.ok !== false || siteName() !== "novelping" || meta.siteHidden === SITE.since) return;
-  const hide = async () => { await setMeta("siteHidden", SITE.since); render(); };
+  if (!SITE || SITE.ok !== false || siteName() !== "novelping" || meta.siteHidden === SITE.since + (SITE.movedTo || "")) return;
+  const hide = async () => { await setMeta("siteHidden", SITE.since + (SITE.movedTo || "")); render(); };
   if (SITE.movedTo && isHttp(SITE.movedTo.replace("{slug}", "x")))
     w.appendChild(notice("انتقل موقع القراءة من novelping إلى " + iso(new URL(SITE.movedTo.replace("{slug}", "x")).hostname), "انقل الروابط", async () => { await setMeta("siteTpl", SITE.movedTo); render(); toast("صارت القراءة على " + siteName()); }, hide));
   else w.appendChild(notice("موقع القراءة novelping لا يرد منذ " + SITE.since + ". إن عرفت عنوانه الجديد فانقل إليه كل الروابط.", "انقل العنوان", moveSheet, hide));

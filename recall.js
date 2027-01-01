@@ -115,7 +115,7 @@ function noteSheet(n, note, after){
     const cur = liveNotes(n).find(y => y.id === x.id);
     if (!x.text && !x.sec){ if (cur) await dropNote(n, cur); }
     else if (!cur || ["ch", "text", "sec", "see", "url"].some(k => cur[k] !== x[k])) await keepNote(n, {...x, u: cur ? cur.u : 0});
-    if (meta.draft && !note) await dropMeta("draft");
+    if (meta.draft && !note && meta.draft.key === n.key) await dropMeta("draft");
   };
   const look = () => {
     one.setAttribute("aria-pressed", !!x.ch); whole.setAttribute("aria-pressed", !x.ch); num.hidden = !x.ch; if (x.ch && asNum(num.value) !== x.ch) num.value = x.ch;
@@ -195,14 +195,11 @@ function cardNote(n){
 
 /* ---------- the reminder ---------- */
 function alertNotices(w){
-  const due = visible().filter(n => n.alertEvery > 0 && leftChapters(n) >= n.alertEvery);
-  if (!due.length) return;
-  const sig = due.map(n => n.key + ":" + Math.floor(leftChapters(n) / n.alertEvery)).sort().join("|");
-  if (meta.alertSig === sig) return;
-  // the ones that reached a new mark since you last looked come first
-  const seen = new Set((meta.alertSig || "").split("|")), isNew = n => !seen.has(n.key + ":" + Math.floor(leftChapters(n) / n.alertEvery));
-  const list = due.filter(isNew); if (!list.length) return;
-  const first = list[0], seenNow = () => setMeta("alertSig", sig);
+  // counted from where you are, or from the last chapter you were told about, whichever is later
+  const told = meta.alertSeen || {}, piled = n => { const c = catFor(n); return c ? c.latest - Math.max(Number(n.chapter) || 0, told[n.key] || 0) : 0; };
+  const list = visible().filter(n => n.alertEvery > 0 && ["reading", "paused", "planned"].includes(n.status) && piled(n) >= n.alertEvery);
+  if (!list.length) return;
+  const first = list[0], seenNow = () => setMeta("alertSeen", {...told, ...Object.fromEntries(list.map(n => [n.key, catFor(n).latest]))});
   const box = notice(list.length === 1 ? "تراكمت " + leftChapters(first) + " فصلًا في «" + iso(first.title) + "»" : "تراكم ما طلبته من الفصول في " + list.length + " روايات، منها «" + iso(first.title) + "»",
     list.length === 1 ? "ارجع إليها" : "اعرضها", async () => { await seenNow(); render(); remindSheet(list); }, async () => { await seenNow(); render(); });
   const last = liveNotes(first).find(x => x.text);
@@ -230,7 +227,8 @@ async function importVoices(plan, voices){
   if (!voices || typeof voices !== "object") return;
   for (const e of plan.list) for (const x of liveNotes(e.rec)){
     const data = voices[voiceKey(e.incoming.key, x.id)], k = voiceKey(e.rec.key, x.id);
-    if (!x.sec || meta[k] || typeof data !== "string" || !/^data:audio\//.test(data)) continue;
+    const mine = e.before && liveNotes(e.before).find(y => y.id === x.id); // recorded again on the other device: the newer one wins
+    if (!x.sec || meta[k] && !(mine && x.u > mine.u) || typeof data !== "string" || !/^data:audio\//.test(data)) continue;
     try { await setMeta(k, await (await fetch(data)).blob()); } catch(err) { /* that recording only */ }
   }
 }

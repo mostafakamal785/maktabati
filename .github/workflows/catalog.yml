@@ -21,8 +21,4 @@ jobs:
       - run: python catalog/arabic.py || echo "arabic.json kept as it was"
       - run: python catalog/classify.py
       - name: Commit if it changed
-        run: |
-          git config user.name "catalog-bot"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add catalog/catalog.json catalog/arabic.json catalog/class.json
-          git diff --cached --quiet || { git commit -m "تحديث الفهرس الأسبوعي" && git pull --rebase && git push; }
+        run: bash catalog/commit.sh "تحديث الفهرس الأسبوعي" catalog/catalog.json catalog/arabic.json catalog/class.json

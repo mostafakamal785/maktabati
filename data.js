@@ -81,7 +81,7 @@ async function putNovels(list, options = {}){
           if (!options.raw && before){
             const changed = [...new Set([...Object.keys(n), ...Object.keys(before)])].filter(k => k !== "at" && !same(n[k], before[k]));
             // written elsewhere since we read it: keep that, and lay only our own changes on top
-            if (stored && !same(stored, before)){ rec = {...stored}; changed.forEach(k => rec[k] = k === "notes" ? joinNotes(stored.notes, n.notes) : n[k]); }
+            if (stored && !same(stored, before)){ rec = {...stored}; changed.forEach(k => rec[k] = k === "notes" ? joinNotes(stored.notes, n.notes) : k === "chapter" && options.delta ? Math.max(0, stored.chapter + options.delta) : n[k]); }
             const stamped = changed.filter(k => STAMPED.includes(k));
             if (stamped.length){
               const at = {...(rec.at || {_: before.updatedAt || 0})};
@@ -89,7 +89,10 @@ async function putNovels(list, options = {}){
             }
             const was = stored || before;
             ["chapter","status","deleted"].forEach(f => { if (changed.includes(f) && !same(was[f], rec[f])) events.push({t: now, k: rec.key, title: rec.title, f, from: f === "deleted" ? !!was[f] : was[f], to: f === "deleted" ? !!rec[f] : rec[f]}); });
-          } else if (!options.raw && !rec.deleted) events.push({t: now, k: rec.key, title: rec.title, f: "add", from: null, to: rec.status});
+          } else if (!options.raw && !rec.deleted){
+            if (rec.chapter > 0 && !(rec.at && rec.at.chapter)) rec.at = {...(rec.at || {_: rec.updatedAt || now}), chapter: now};
+            events.push({t: now, k: rec.key, title: rec.title, f: "add", from: null, to: rec.status});
+          }
           store.put(rec); done.push([n, rec]);
         };
       });
@@ -143,7 +146,8 @@ function mergeRecords(ex, r, kind){
       if (r.lastReadAt) m.lastReadAt = r.lastReadAt;
     }
     STAMPED.forEach(f => {
-      if (f === "chapter" || f === "lastChapterUrl" || f === "deleted" || f === "links" || f === "notes" || !(f in r) || same(m[f], r[f])) return;
+      if (f === "chapter" || f === "lastChapterUrl" || f === "deleted" || f === "links" || f === "notes" || !(f in r)) return;
+      if (same(m[f], r[f])){ if (r.at && r.at[f] > fieldTime(ex, f)) m.at[f] = r.at[f]; return; }
       if (kind === "claude" && (f === "shelves" || f === "altTitle")) return; // the old page had neither
       if (f === "title" && /…$/.test(r.title) && !/…$/.test(ex.title || "")) return;
       // a blank from a file that does not say when it was cleared never wipes what you wrote
@@ -162,19 +166,20 @@ function mergeRecords(ex, r, kind){
   if (r.seenFull) m.seenFull = true;
   if (kind !== "starter") m.updatedAt = Math.max(ex.updatedAt || 0, r.updatedAt || 0);
   const bare = o => JSON.stringify(Object.keys(o).filter(k => k !== "at" && k !== "updatedAt" && !emptyValue(o[k]) && o[k] !== false).sort().map(k => [k, o[k]]));
-  return {rec: m, changed: bare(m) !== bare(ex)};
+  const dated = Object.keys(m.at).some(k => k !== "_" && m.at[k] !== (ex.at || {})[k]);
+  return {rec: m, changed: bare(m) !== bare(ex), dated};
 }
 
 /* ---------- sync: export ---------- */
 const blobToDataURL = b => new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b); });
 async function buildExport(){
-  await loadAll(); // what is stored, not what this window happened to remember
+  await loadAll(true); // what is stored, not what this window happened to remember
   const covers = {};
   for (const n of lib()){ const b = await idb("covers", "readonly", s => s.get(n.key)); if (b) covers[n.key] = await blobToDataURL(b); }
   const translations = {}; Object.keys(meta).forEach(k => { if (k.startsWith("tr:")) translations[k] = meta[k]; });
   const positions = {}; if (typeof books !== "undefined") books.forEach((b, k) => { if (b.pos){ const c = b.toc.find(x => x.id === b.pos.id); if (c) positions[k] = {title: c.title, y: b.pos.y}; } });
   return {app: "maktabati", kind: "sync", version: 2, exportedAt: Date.now(), novels: all, shelves: meta.shelves || [], covers, voices: await exportVoices(),
-    state: {readLog: meta.readLog || {}, history: meta.history || [], discHide: meta.discHide || [], presets: (meta.presets || []).map(p => ({name: p.name, filters: p.filters})), viewed: meta.viewed || [], translations, positions}};
+    state: {readLog: meta.readLog || {}, history: meta.history || [], discHide: meta.discHide || [], presets: (meta.presets || []).map(p => ({name: p.name, filters: p.filters})), viewed: meta.viewed || [], translations, positions, settings: {wants: meta.wants, siteTpl: meta.siteTpl, readSite: meta.readSite, askReturn: meta.askReturn}}};
 }
 async function exportSync(){
   const data = await buildExport();
@@ -215,9 +220,9 @@ function planImport(d){
       if (!ex && r.deleted && kind === "starter") continue;
       entry = ex ? {before: ex, rec: ex, changed: false, incoming: r} : {before: null, rec: r, changed: true, incoming: r};
       key = entry.rec.key; work.set(key, entry);
-      if (ex){ const out = mergeRecords(ex, r, kind); entry.rec = out.rec; entry.changed = out.changed; }
+      if (ex){ const out = mergeRecords(ex, r, kind); entry.rec = out.rec; entry.changed = out.changed; entry.dated = out.dated; }
     } else { // the same novel twice in one file
-      const out = mergeRecords(entry.rec, r, kind); entry.rec = out.rec; entry.changed = entry.changed || out.changed; entry.incoming = r;
+      const out = mergeRecords(entry.rec, r, kind); entry.rec = out.rec; entry.changed = entry.changed || out.changed; entry.dated = entry.dated || out.dated; entry.incoming = r;
     }
     names.forEach(k => index.set(k, key));
   }
@@ -229,7 +234,8 @@ function planImport(d){
   return {kind, data: d, list, added, removed, back, updated, bad};
 }
 async function applyImport(plan){
-  const d = plan.data, write = plan.list.filter(e => e.changed);
+  plan = planImport(plan.data); // the library may have moved while the preview was open
+  const d = plan.data, write = plan.list.filter(e => e.changed || e.dated);
   const before = write.filter(e => e.before).map(e => copy(e.before));
   await putNovels(write.map(e => e.rec), {raw: true});
   await setMeta("undoImport", {t: Date.now(), before, added: write.filter(e => !e.before).map(e => e.rec.key)});
@@ -271,6 +277,13 @@ async function importState(s){
       .forEach(e => { const id = e.t + "|" + e.k + "|" + e.f; if (!seen.has(id)){ seen.add(id); list.push({...e, title: asText(e.title, 500)}); } });
     await setMeta("history", list.slice(-HISTORY_MAX));
   }
+  // a setting already made on this device stays
+  const set = s.settings && typeof s.settings === "object" ? s.settings : {};
+  if (meta.wants === undefined && set.wants && typeof set.wants === "object") await setMeta("wants", {min: asNum(set.wants.min), avoid: asText(set.wants.avoid, 10).replace(/[^bgft]/g, "")});
+  if (!meta.siteTpl && isHttp(set.siteTpl) && set.siteTpl.includes("{slug}")) await setMeta("siteTpl", set.siteTpl);
+  if (meta.readSite === undefined && set.readSite === "kol") await setMeta("readSite", "kol");
+  if (meta.askReturn === undefined && typeof set.askReturn === "boolean") await setMeta("askReturn", set.askReturn);
+  if (Array.isArray(s.viewed)){ const seen = new Map(); [...(meta.viewed || []), ...s.viewed].filter(v => v && typeof v.slug === "string" && Number.isFinite(v.t)).sort((a, b) => b.t - a.t).forEach(v => { if (!seen.has(v.slug)) seen.set(v.slug, {slug: v.slug, t: v.t}); }); await setMeta("viewed", [...seen.values()].slice(0, 100)); }
   if (Array.isArray(s.discHide)) await setMeta("discHide", [...new Set([...(meta.discHide || []), ...asList(s.discHide)])]);
   if (Array.isArray(s.presets)){ const names = new Set((meta.presets || []).map(p => p.name)); await setMeta("presets", [...(meta.presets || []), ...s.presets.filter(p => p && typeof p.name === "string" && !names.has(p.name) && p.filters && typeof p.filters === "object")]); }
   if (s.translations && typeof s.translations === "object") for (const [k, v] of Object.entries(s.translations)) if (k.startsWith("tr:") && typeof v === "string" && !meta[k]) await setMeta(k, v);
@@ -303,11 +316,14 @@ function importSheet(plan, after){
   acts.append(btn("btn primary", "طبّق", async () => { back(); await applyImport(plan); if (after) await after(); }), btn("btn", "إلغاء", () => back()));
   f.appendChild(acts);
 }
+// a novel you have read or changed since the import keeps what you did
+const changedSince = (k, t) => { const n = find(k); return !!n && (Object.values(n.at || {}).some(x => x > t) || liveNotes(n).some(x => x.u > t)); };
 async function undoImport(){
   const u = meta.undoImport; if (!u){ toast("لا استيراد للتراجع عنه"); return; }
-  await putNovels(u.before, {raw: true});
-  for (const k of u.added){ await idb("novels", "readwrite", s => s.delete(k)); snap.delete(k); }
-  await setMeta("undoImport", null); await loadAll(); render(); announce(); toast("أُلغي آخر استيراد");
+  const before = u.before.filter(n => !changedSince(n.key, u.t)), added = u.added.filter(k => !changedSince(k, u.t)), kept = u.before.length + u.added.length - before.length - added.length;
+  await putNovels(before, {raw: true});
+  for (const k of added){ await idb("novels", "readwrite", s => s.delete(k)); snap.delete(k); }
+  await setMeta("undoImport", null); await loadAll(); render(); announce(); toast("أُلغي آخر استيراد" + (kept ? "، وبقيت " + kept + " رواية غيّرتها بعده" : ""));
 }
 
 // an error nobody caught should never pass silently

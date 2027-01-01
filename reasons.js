@@ -115,7 +115,9 @@ function whyChips(n, box, changed){
     if (!Recognition){ say.textContent = "الكتابة الصوتية غير متاحة في هذا المتصفح. استعمل مايك لوحة المفاتيح."; return; }
     say.textContent = "تكلم، وتوقف متى شئت."; mic.textContent = "■ توقف"; const stop = dictate(ta, problem => { whyMic = null; mic.textContent = "🎤 قلها بصوتك"; say.textContent = problem; read(); }); whyMic = stop;
   });
-  const layer = layers[layers.length - 1]; if (layer && !layer.onClose) layer.onClose = () => { stopWhyMic(); if (timer) read(); };
+  // one sheet may pass through many novels: leaving it, or moving on, saves the words of the one on screen
+  const layer = layers[layers.length - 1];
+  if (layer){ if (layer.whyFlush) layer.whyFlush(); else { const then = layer.onClose; layer.onClose = () => { stopWhyMic(); layer.whyFlush(); if (then) then(); }; } layer.whyFlush = () => { if (timer) read(); }; }
   const got = el("div", "f-body"), modes = el("div", "seg modes"), groups = el("div", "f-body"), effect = el("p", "why-effect"); effect.setAttribute("aria-live", "polite");
   [["bad", "لم يعجبني"], ["good", "أعجبني"]].forEach(([m, label]) => { const b = btn("", label, () => { mode = m; paint(); }); b.dataset.mode = m; modes.appendChild(b); });
   const tags = el("details", "alt"); tags.appendChild(el("summary", "", "وسومها في الموقع")); const tagBox = el("div", "chips wrap-chips"); tags.appendChild(tagBox);

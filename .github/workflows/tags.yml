@@ -18,9 +18,6 @@ jobs:
           python-version: "3.12"
       - run: python catalog/tags.py ${{ github.event.schedule == '0 14 * * 0' && ' ' || '--new' }}
       - run: python catalog/classify.py
+      - run: python catalog/avoid.py || echo "avoid.json kept as it was"
       - name: Commit if it changed
-        run: |
-          git config user.name "catalog-bot"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add catalog/tags.json catalog/class.json
-          git diff --cached --quiet || { git commit -m "Update reading tags" && git pull --rebase && git push; }
+        run: bash catalog/commit.sh "Update reading tags" catalog/tags.json catalog/class.json catalog/avoid.json

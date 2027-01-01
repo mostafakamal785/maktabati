@@ -53,7 +53,7 @@ async function upload(c, name, bytes, sha){
 const librarySig = () => [lib().length, all.reduce((m, n) => Math.max(m, n.updatedAt || 0, (n.at && Math.max(...Object.values(n.at))) || 0), 0), (meta.history || []).length, ((meta.history || []).slice(-1)[0] || {}).t || 0].join(":");
 let cloudBusy = false;
 async function cloudSave(force){
-  const c = cloud(); if (!c || cloudBusy || !navigator.onLine || !lib().length) return false;
+  const c = cloud(); if (!c || cloudBusy || !navigator.onLine || !all.length) return false;
   if (!force && (c.problem === "token" || c.problem === "newer" || Date.now() - (c.at || 0) < CLOUD_EVERY || c.sig === librarySig())) return false;
   cloudBusy = true;
   try {
@@ -62,7 +62,7 @@ async function cloudSave(force){
     // another device saved since we last looked: never write over it
     if (there["backup.bin"] && there["backup.bin"] !== known["backup.bin"]) throw new Error("newer");
     const data = await buildExport(), covers = data.covers, sig = librarySig(); data.covers = {};
-    const shas = {...there}; shas["backup.bin"] = await upload(c, "backup.bin", await seal(data, c.key, c.salt), there["backup.bin"]);
+    const shas = {...there}; shas["backup.bin"] = await upload(c, "backup.bin", await seal(data, c.key, c.salt), there["backup.bin"]); await setMeta("cloud", {...cloud(), shas: {...shas}});
     const coverSig = Object.keys(covers).sort().map(k => k + covers[k].length).join("|");
     if (Object.keys(covers).length && coverSig !== c.coverSig) shas["covers.bin"] = await upload(c, "covers.bin", await seal(covers, c.key, c.salt), there["covers.bin"]);
     await setMeta("cloud", {...cloud(), shas, sig, coverSig, at: Date.now(), problem: ""}); await setMeta("lastExport", Date.now());
@@ -88,7 +88,7 @@ async function cloudRestore(c){
 /* ---------- what the reader sees ---------- */
 const CLOUD_SAYS = {token: "رمز GitHub انتهى أو أُلغي. أنشئ رمزًا جديدًا وأدخله.", rights: "الرمز لا يملك صلاحية الكتابة. اختر Contents: Read and write.", repo: "لم أجد المستودع. تأكد من اسمه ومن أن الرمز يشمله.",
   public: "المستودع عام ويراه الجميع، فلم أحفظ فيه شيئًا. اجعله خاصًا (Private).", newer: "في GitHub نسخة أحدث من جهاز آخر. ادمجها أولًا حتى لا يضيع منها شيء.", passphrase: "كلمة السر لا تفتح هذه النسخة.",
-  empty: "لا نسخة محفوظة في المستودع بعد.", "not-backup": "الملف في المستودع ليس نسخة من مكتبتي.", github: "GitHub لا يرد الآن، حاول لاحقًا."};
+  empty: "لا نسخة محفوظة في المستودع بعد.", "not-backup": "الملف في المستودع ليس نسخة من مكتبتي.", github: "GitHub لا يرد الآن، حاول لاحقًا.", busy: "نسخة أخرى تُحفظ الآن، أو لا شيء يُحفظ بعد.", offline: "لا إنترنت الآن، ولم تُحفظ النسخة."};
 const cloudSays = e => CLOUD_SAYS[e && e.message] || "تعذّر الاتصال، تأكد من الإنترنت.";
 function cloudNotice(w){
   const c = cloud(); if (!c || !c.problem || c.problem === "github") return;
@@ -132,7 +132,7 @@ function cloudStatus(c){
   [["المستودع", c.repo], ["آخر حفظ", c.at ? ago(c.at) : "لم يُحفظ بعد"], ["الموعد", "مرتين يوميًا على الأكثر، حين تفتح التطبيق"]].forEach(([a, b]) => { const r = el("div", "opt"); r.append(el("span", "", a), el("span", "", b)); box.appendChild(r); });
   if (c.problem) f.appendChild(el("p", "small why-not", CLOUD_SAYS[c.problem]));
   const acts = el("div", "acts"), run = (label, busy, fn) => { const b = btn("btn", label, async () => { b.disabled = true; b.textContent = busy; try { await fn(); } catch(e){ toast(cloudSays(e)); b.disabled = false; b.textContent = label; } }); return b; };
-  acts.append(run("احفظ الآن", "جارٍ الحفظ…", async () => { await cloudSave(true); back(); toast("حُفظت نسخة مشفّرة"); }),
+  acts.append(run("احفظ الآن", "جارٍ الحفظ…", async () => { if (!await cloudSave(true)) throw new Error(navigator.onLine ? "busy" : "offline"); back(); toast("حُفظت نسخة مشفّرة"); }),
     run("استرجع منها", "جارٍ التنزيل…", async () => { const k = cloud(); back(); await new Promise(r => setTimeout(r, 100)); await cloudRestore(k); }));
   const off = btn("btn danger", "أوقفه", async () => { if (!off.dataset.sure){ off.dataset.sure = 1; off.textContent = "تأكيد الإيقاف"; return; } await setMeta("cloud", null); back(); render(); toast("توقف، والنسخة باقية في GitHub"); }); acts.appendChild(off);
   f.appendChild(acts);

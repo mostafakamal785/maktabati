@@ -97,7 +97,7 @@ else:
     write("novels")   # genres are the slow part, so save the novels first
 
 home = get("/sort/popular")
-genres = sorted(set(html.unescape(g) for g in re.findall(r'href="(?:https://novelping\.com)?/novelping-genres/([^"]+)"', home)))
+genres = sorted(set(html.unescape(g) for g in re.findall(r'href="(?:https://novelping\.com)?/novelping-genres/([^"?]+)"', home)))
 for n, g in enumerate(genres, 1):
     for p in range(1, GENRE_PAGES + 1):
         rows = parse(get("/novelping-genres/%s?page=%d" % (urllib.request.quote(g, safe="&+-"), p)))

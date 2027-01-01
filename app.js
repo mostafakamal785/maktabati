@@ -36,14 +36,15 @@ function idb(store, mode, op){
 const putCover = (k, blob) => idb("covers", "readwrite", s => s.put(blob, k));
 const setMeta = (k, v) => { meta[k] = v; return idb("meta", "readwrite", s => s.put(v, k)); };
 
-const BIG_META = ["draftVoice", "catalog", "class", "tags", "fresh", "arabic", "trending"];
+const BIG_META = ["draftVoice", "catalog", "class", "tags", "fresh", "arabic", "trending", "avoid", "length"];
 async function bigMeta(k){ if (meta[k] === undefined){ const v = await idb("meta", "readonly", s => s.get(k)); if (meta[k] === undefined) meta[k] = v; } return meta[k]; }
-async function loadAll(){
+async function loadAll(keepCovers){
   all = adopt(await idb("novels", "readonly", s => s.getAll()));
-  const keys = await idb("covers", "readonly", s => s.getAllKeys());
-  const blobs = await idb("covers", "readonly", s => s.getAll());
-  coverUrls.forEach(u => URL.revokeObjectURL(u)); coverUrls.clear();
-  keys.forEach((k, i) => coverUrls.set(k, URL.createObjectURL(blobs[i])));
+  if (!keepCovers){
+    let kr; const blobs = await idb("covers", "readonly", s => { kr = s.getAllKeys(); return s.getAll(); }), keys = kr.result;
+    coverUrls.forEach(u => URL.revokeObjectURL(u)); coverUrls.clear();
+    keys.forEach((k, i) => coverUrls.set(k, URL.createObjectURL(blobs[i])));
+  }
   // the catalog files (some 6 MB) are left for bigMeta, so the library shows without waiting for them
   const next = {persisted: meta.persisted}; // known from the browser, not stored
   BIG_META.forEach(k => { if (k in meta) next[k] = meta[k]; });
@@ -54,10 +55,10 @@ async function loadAll(){
 const lib = () => all.filter(n => !n.deleted);
 const find = k => k ? all.find(n => n.key === k || (n.aliases||[]).includes(k)) : null;
 
-async function save(n, touch = true){
+async function save(n, touch = true, options = {}){
   if (n.queue && ["done","dropped","ignored"].includes(n.status)) n.queue = null; // finished or left: nothing to read next
   if (touch) n.updatedAt = Date.now();
-  await putNovels([n]);
+  await putNovels([n], options);
   const i = all.findIndex(x => x.key === n.key); if (i >= 0) all[i] = n; else all.push(n);
   render();
 }
@@ -169,7 +170,7 @@ const picked = () => lib().filter(n => sel && sel.has(n.key));
 function bulkStatusSheet(){
   const f = sheet("حالة " + sel.size + " رواية"); const sg = el("div", "status-grid");
   ORDER.forEach(k => sg.appendChild(btn("status-opt s-" + k, STATUS[k], async () => {
-    const now = Date.now(); const list = picked(); list.forEach(n => { n.status = k; n.updatedAt = now; });
+    const now = Date.now(); const list = picked(); list.forEach(n => { n.status = k; n.updatedAt = now; if (["done","dropped","ignored"].includes(k)) n.queue = null; });
     await putNovels(list); back(2); toast(list.length + " رواية صارت «" + STATUS[k] + "»");
   })));
   f.appendChild(sg);
@@ -203,21 +204,22 @@ function sheet(title){
 
 /* ---------- progress ---------- */
 // chapters read per day, kept on this device only, for the stats sheet
+// returns what it really changed: a day never goes below zero, so undoing must not add more than was taken
 async function logRead(d){
-  if (!d) return; const day = new Date().toLocaleDateString("en-CA"); const log = Object.assign({}, meta.readLog);
-  log[day] = Math.max(0, (log[day] || 0) + d); await setMeta("readLog", log);
+  if (!d) return 0; const day = new Date().toLocaleDateString("en-CA"), log = Object.assign({}, meta.readLog), was = log[day] || 0;
+  log[day] = Math.max(0, was + d); await setMeta("readLog", log); return log[day] - was;
 }
 async function bump(n, d){
   const was = Number(n.chapter) || 0;
-  const before = {chapter: n.chapter, status: n.status, queue: n.queue, lastReadAt: n.lastReadAt};
-  n.chapter = Math.max(0, was + d); logRead(n.chapter - was);
+  const before = {chapter: n.chapter, status: n.status, queue: n.queue, lastReadAt: n.lastReadAt, seenLatest: n.seenLatest};
+  n.chapter = Math.max(0, was + d); const counted = await logRead(n.chapter - was);
   if (n.status === "ignored"); // stays where you put it
   else if (d > 0 && isFinished(n, n.chapter)) n.status = "done";
   else if (d > 0 && n.status !== "reading" && n.status !== "done") n.status = "reading";
   n.lastReadAt = Date.now(); markSeen(n); if (d > 0) n.queue = null;
-  await save(n);
+  await save(n, true, {delta: n.chapter - was});
   const read = n.chapter - was;
-  if (read) toast("الفصل " + n.chapter, "تراجع", async () => { Object.assign(n, before); await logRead(-read); await save(n); });
+  if (read) toast("الفصل " + n.chapter, "تراجع", async () => { Object.assign(n, before); await logRead(-counted); await save(n); });
 }
 
 /* ---------- library list ---------- */
@@ -246,7 +248,7 @@ const SORTS = {
 function render(){
   if (tab === "cat"){ renderCatalog(); if (detailKey) drawDetail(); return; }
   const base = filtered(true);
-  const chips = $("#statusChips"); chips.innerHTML = "";
+  const chips = $("#statusChips"), chipsAt = chips.scrollLeft; chips.innerHTML = "";
   const searching = !!view.q.trim(), kept = searching ? base : base.filter(n => !["dropped","ignored"].includes(n.status));
   [...ORDER.slice(0, 1).map(k => [k, STATUS[k], base.filter(n => n.status === k).length]), ["all", "الكل", kept.length], ...ORDER.slice(1).map(k => [k, STATUS[k], base.filter(n => n.status === k).length])].forEach(([k, label, c]) => {
     if (k !== "all" && !c && view.status !== k) return;
@@ -254,6 +256,7 @@ function render(){
     b.setAttribute("aria-pressed", searching ? k === "all" : view.status === k); chips.appendChild(b);
   });
   const see = toSee().length; if (see) chips.children[0].after(btn("chip", "🔖 أرجع لها " + see, seeSheet));
+  chips.scrollLeft = chipsAt;
   $("#count").textContent = visible().length ? visible().length + " رواية" : "";
   // lists bar: one tap shows a list, a second tap on it goes back to everything
   const lc = $("#listChips"); lc.innerHTML = ""; const lists = allShelves();
@@ -337,8 +340,8 @@ function card(n){
   longPress(c, () => { if (!sel) startSelect(n.key); });
   body.appendChild(progress(n));
   const a = el("div", "acts");
-  a.append(btn("btn primary plus", "+1 فصل", () => bump(n, 1)), Object.assign(btn("btn minus", "−1", () => bump(n, -1), "تراجع فصل"), {dir: "ltr"}));
-  const go = readLink(n); if (go){ const l = el("a", "btn", n.lastChapterUrl ? "أكمل" : "فتح"); l.href = go; l.target = "_blank"; l.rel = "noopener"; a.appendChild(readingLink(l, n)); }
+  const go = readLink(n); if (go){ const l = el("a", "btn primary plus", !n.chapter ? "ابدأ القراءة" : "أكمل القراءة"); l.href = go; l.target = "_blank"; l.rel = "noopener"; a.appendChild(readingLink(l, n)); }
+  a.append(Object.assign(btn("btn minus", "+1", () => bump(n, 1), "قرأت فصلا"), {dir: "ltr"}), Object.assign(btn("btn minus", "−1", () => bump(n, -1), "تراجع فصل"), {dir: "ltr"}));
   if (books.has(n.key)) a.appendChild(btn("btn", "📖 اقرأ", () => openReader(n.key)));
   body.appendChild(a);
   const m = el("div", "meta");
@@ -356,7 +359,7 @@ function card(n){
 function progress(n){
   const p = el("div", "prog"); const num = btn("num", "", () => sel ? toggleSel(n.key) : returnSheet(n, true), "الفصل " + (n.chapter || 0) + "، اضغط لتغييره"); num.appendChild(el("b", "", String(n.chapter || 0)));
   const total = totalOf(n);
-  num.appendChild(el("small", "", total ? "من " + total : "فصل")); p.appendChild(num);
+  num.appendChild(el("small", "", (total ? "من " + total : "فصل") + " ▾")); p.appendChild(num);
   if (total > 0){ const b = el("div", "bar"); const i = document.createElement("i"); i.style.width = Math.min(100, Math.round((n.chapter||0) / total * 100)) + "%"; b.appendChild(i); p.appendChild(b); }
   return p;
 }
@@ -378,6 +381,7 @@ function chapterNum(...parts){
   for (const raw of parts){
     if (!raw) continue; let s = String(raw); try { s = decodeURIComponent(s); } catch(e) {}
     s = s.replace(/[٠-٩]/g, d => d.charCodeAt(0) - 0x660);
+    const tail = /^https?:/i.test(s) && s.split(/[?#]/)[0].replace(/\/+$/, "").split("/").pop().match(/chapter[\s\-_:]*(\d{1,5})(?!\d)/i); if (tail) return +tail[1];
     const m = s.match(/chapter[\s\-_:]*(\d{1,5})(?!\d)/i) || s.match(/(?:الفصل|فصل)\s*(\d{1,5})/) || s.match(/\bch(?:ap)?[.\-_ ]?(\d{1,5})\b/i);
     if (m) return +m[1];
   }
@@ -417,7 +421,7 @@ function returnSheet(n, byHand){
   acts.append(btn("btn primary", "حفظ", () => { const v = parseInt(chIn.value); if (!(v >= 0)){ chIn.focus(); return; } go(v); }), btn("btn", byHand ? "إلغاء" : "لم أقرأ", () => back()));
   f.appendChild(acts);
 }
-function idsOf(n){ return new Set([...(n.links||[]), linkId(n.url), linkId(n.lastChapterUrl)].filter(Boolean)); }
+function idsOf(n){ return new Set([...(n.links||[]), linkId(n.url), linkId(n.lastChapterUrl), n.catSlug && n.catSlug !== "-" && "novelping:" + n.catSlug].filter(Boolean)); }
 function matchNovel(url, words){
   const id = linkId(url);
   if (id){
@@ -436,23 +440,32 @@ function matchNovel(url, words){
   return best ? best[0] : null;
 }
 async function applyChapter(n, ch, url){
-  const before = {chapter: n.chapter, status: n.status, lastChapterUrl: n.lastChapterUrl, lastReadAt: n.lastReadAt, queue: n.queue};
+  const before = {chapter: n.chapter, status: n.status, lastChapterUrl: n.lastChapterUrl, lastReadAt: n.lastReadAt, queue: n.queue, seenLatest: n.seenLatest};
   n.chapter = ch;
   if (n.status === "ignored"); else if (isFinished(n, ch)) n.status = "done"; else if (n.status !== "reading") n.status = "reading";
   if (url){ n.lastChapterUrl = url; const id = linkId(url); if (id && !(n.links||[]).includes(id)) n.links = [...(n.links||[]), id]; }
   n.lastReadAt = Date.now(); markSeen(n); n.queue = null; await save(n);
-  const read = !Number(before.chapter) && ch > 20 ? 0 : ch - (Number(before.chapter) || 0); logRead(read);
-  toast("«" + n.title + "» على الفصل " + ch, "تراجع", async () => { Object.assign(n, before); logRead(-read); await save(n); toast("أُعيد كما كان"); });
+  const read = !Number(before.chapter) && ch > 20 ? 0 : ch - (Number(before.chapter) || 0), counted = await logRead(read);
+  toast("«" + n.title + "» على الفصل " + ch, "تراجع", async () => { Object.assign(n, before); await logRead(-counted); await save(n); toast("أُعيد كما كان"); });
+}
+// forward is saved at once; the same chapter changes nothing; an older one is a question, never a silent step back
+async function shareChapter(n, ch, url){
+  const was = Number(n.chapter) || 0;
+  if (ch > was){ await applyChapter(n, ch, url); detail(n.key); return; }
+  if (ch === was){ if (url && n.lastChapterUrl !== url){ n.lastChapterUrl = url; await save(n); } detail(n.key); toast("أنت على الفصل " + ch + " من قبل"); return; }
+  const f = sheet("هذا الفصل أقدم من تقدّمك"), t = el("p", "sub", n.title); t.dir = "auto"; f.append(t, el("p", "small", "الرابط للفصل " + ch + "، وأنت على الفصل " + was + "."));
+  const a = el("div", "acts"), then = fn => async () => { back(); await new Promise(r => setTimeout(r, 80)); if (fn) await fn(); detail(n.key); };
+  a.append(btn("btn primary", "ابقَ على " + was, then()), btn("btn", "ارجع إلى " + ch, then(() => applyChapter(n, ch, url)))); f.appendChild(a);
 }
 async function handleLink({url = "", title = "", text = ""}){
   if (!url){ const m = (text + " " + title).match(/https?:\/\/[^\s]+/); url = m ? m[0] : ""; }
   const ch = chapterNum(url, title, text); const n = matchNovel(url, title + " " + text);
   if (n && n.blocked){ toast("«" + n.title + "» محجوبة لأنها لم تعجبك", "أرجعها", async () => { await unblock(n); handleLink({url, title, text}); }); return; }
-  if (n && ch){ await applyChapter(n, ch, url); detail(n.key); return; }
+  if (n && ch){ await shareChapter(n, ch, url); return; }
   // a novel's own page: just open it here. A deeper link is a chapter whose number we could not read, so ask
   if (n && !isChapterLink(url)){ detail(n.key); return; }
   const it = !n && catByLink(url);
-  if (it){ const mine = inLibrary(it); if (mine && !ch){ detail(mine.key); return; } if (!mine){ catDetail(it, {shared: {url, ch}}); return; } }
+  if (it){ const mine = inLibrary(it); if (mine && mine.blocked){ toast("«" + mine.title + "» محجوبة لأنها لم تعجبك", "أرجعها", async () => { await unblock(mine); handleLink({url, title, text}); }); return; } if (mine && ch){ await shareChapter(mine, ch, url); return; } if (mine && !ch){ detail(mine.key); return; } if (!mine){ catDetail(it, {shared: {url, ch}}); return; } }
   linkSheet(url, ch, title || text, n || (it && inLibrary(it)));
 }
 // when the link did not identify the novel or the chapter, ask once and remember the link for next time
@@ -547,8 +560,9 @@ function queueButtons(n, after){
 /* ---------- novel page ---------- */
 let showAr = {}, trBusy = {}, moreOpen = null; const openDesc = new Set();
 function detail(k){
+  const before = detailKey, under = document.getElementById("page"); if (under) under.id = "";
   detailKey = k; const page = el("div", "page"); page.id = "page"; page.setAttribute("role", "dialog"); page.setAttribute("aria-modal", "true");
-  pushLayer(page, () => { detailKey = null; }); drawDetail();
+  pushLayer(page, () => { detailKey = under ? before : null; if (under && under.isConnected){ under.id = "page"; drawDetail(); } }); drawDetail();
 }
 function drawDetail(){
   const page = document.getElementById("page"); const n = find(detailKey);
@@ -566,7 +580,7 @@ function drawDetail(){
   const titleAr = n.titleAr || (kol ? kol[1] : ""), descAr = n.descAr || (kol ? kol[4] : "");
   if (titleAr) ht.appendChild(el("p", "p-title-ar", titleAr));
   if (n.author) ht.appendChild(el("p", "sub", "المؤلف: " + n.author));
-  if ((n.genres||[]).length){ const tg = el("div", "tags"); n.genres.forEach(g => tg.appendChild(el("span", "tag", g))); ht.appendChild(tg); }
+  if ((n.genres||[]).length){ const tg = el("div", "tags"); n.genres.forEach(g => tg.appendChild(el("span", "tag", genreLabel(g)))); ht.appendChild(tg); }
   const st = btn("badge s-" + n.status, STATUS[n.status] + " ▾", () => quickSheet(n), "تغيير الحالة والقوائم"); st.style.alignSelf = "flex-start"; ht.appendChild(st);
   if (n.rating > 0) ht.appendChild(el("span", "stars", "★".repeat(n.rating) + "☆".repeat(5 - n.rating)));
   head.appendChild(ht); w.appendChild(head);
@@ -586,7 +600,7 @@ function drawDetail(){
   w.appendChild(notesPanel(n));
   // description + translation
   const dp = el("section", "panel"), dr = el("div", "panel-head"); dr.appendChild(el("h2", "", "الوصف")); dp.appendChild(dr);
-  const ar = (!!showAr[n.key] || !n.desc) && !!descAr;
+  const ar = (showAr[n.key] !== false || !n.desc) && !!descAr; // Arabic first when there is one
   if (descAr && n.desc){ const seg = el("div", "seg"); [["الأصل", false], ["العربية", true]].forEach(([lb, v]) => { const b = btn("", lb, () => { showAr[n.key] = v; drawDetail(); }); b.setAttribute("aria-pressed", ar === v); seg.appendChild(b); }); dr.appendChild(seg); }
   const body = el("p", "p-desc", ar ? descAr : (n.desc || "لا يوجد وصف لهذه الرواية.")); body.dir = ar || !n.desc ? "rtl" : "ltr";
   // no description of its own: the catalog's (freewebnovel) one, when the novel is linked
@@ -643,7 +657,7 @@ async function translate(n){
   try {
     if (!n.titleAr) n.titleAr = await mt(n.title);
     if (!n.descAr && n.desc) n.descAr = await mt(n.desc);
-    showAr[n.key] = true; await save(n, false); await putNovels([n]);
+    showAr[n.key] = true; await save(n, false);
   } catch(e){ toast(e.message === "quota" ? "انتهت الترجمات المجانية لليوم، استخدم ترجمة Google" : "تعذّرت الترجمة، حاول لاحقًا"); }
   trBusy[n.key] = false; drawDetail();
 }
@@ -749,24 +763,22 @@ function filterSheet(){
 
 /* ---------- menu: stats, sync, bulk add, shelves ---------- */
 function menuSheet(){
-  const f = sheet("القائمة");
-  const L = visible(); const read = L.reduce((s, n) => s + (Number(n.chapter) || 0), 0);
-  f.appendChild(el("p", "sub", L.length + " رواية · " + ORDER.map(k => [STATUS[k], L.filter(n => n.status === k).length]).filter(x => x[1]).map(x => x[0] + " " + x[1]).join(" · ") + " · " + read.toLocaleString("ar") + " فصل مقروء"));
-  f.appendChild(el("p", "section-title", "المزامنة بين الجوال والكمبيوتر"));
-  f.appendChild(el("p", "small", "صدّر ملفًا من جهاز، وانقله بأي طريقة، ثم استورده في الجهاز الآخر. الدمج يأخذ الأحدث لكل رواية ولا يكرر شيئًا."
-    + (meta.lastExport ? " آخر تصدير: " + ago(meta.lastExport) + "." : "")));
-  const a1 = el("div", "acts"); a1.append(btn("btn primary", "تصدير ملف المزامنة", () => { back(); exportSync(); }), btn("btn", "استيراد ملف", () => { back(); $("#fileIn").click(); }), btn("btn", cloud() ? "النسخ التلقائي ✓" : "نسخ تلقائي", () => { back(); setTimeout(cloudSheet, 60); })); f.appendChild(a1);
-  f.appendChild(el("p", "section-title", "القراءة بلا إنترنت"));
-  const a3 = el("div", "acts"); a3.append(btn("btn", "استيراد ملف EPUB", () => { back(); pickBooks(null); }), btn("btn", "كيف أحصل عليه؟", () => { back(); setTimeout(helpSheet, 50); })); f.appendChild(a3);
-  f.appendChild(el("p", "small", "ملف المزامنة ينقل تقدّمك فقط، لا الفصول المحفوظة."));
-  f.appendChild(el("p", "section-title", "إضافة وتنظيم"));
-  const a2 = el("div", "acts"); a2.append(btn("btn", "إضافة عدة روايات", () => { back(); setTimeout(bulkSheet, 50); }), btn("btn", "إدارة القوائم", () => { back(); setTimeout(shelvesSheet, 50); }),
-    btn("btn", "تحديد عدة روايات", () => { back(); setTimeout(() => { setTab("lib"); if (!sel) startSelect(null); }, 50); }));
-  a2.appendChild(btn("btn", "الإحصاءات", () => { back(); setTimeout(statsSheet, 50); }));
-  if (CAT){ const u = visible().filter(n => !catFor(n) && n.catSlug !== "-").length; if (u) a2.appendChild(btn("btn", "ربط بالفهرس (" + u + ")", () => { back(); setTimeout(unlinkedSheet, 50); })); }
-  menuExtras(a2);
-  f.appendChild(a2);
-  f.appendChild(el("p", "small", "البيانات محفوظة في هذا الجهاز فقط" + (meta.persisted ? "، والمتصفح لن يمسحها تلقائيًا." : ". صدّر ملفًا من وقت لآخر كنسخة احتياطية.")));
+  const f = sheet("القائمة"), L = visible(), read = L.reduce((s, n) => s + (Number(n.chapter) || 0), 0);
+  f.appendChild(el("p", "sub", L.length + " رواية · " + read.toLocaleString("ar") + " فصل مقروء"));
+  // every entry closes the menu first; the wait lets the back button's history settle
+  const go = (fn, wait = 60) => () => { back(); setTimeout(fn, wait); };
+  const part = (title, rows, note) => {
+    const g = el("div", "menu-grid"); rows.filter(Boolean).forEach(([label, fn, cls]) => g.appendChild(btn("btn" + (cls ? " " + cls : ""), label, fn)));
+    f.append(el("p", "section-title", title), g); if (note) f.appendChild(el("p", "small", note)); return g;
+  };
+  const see = toSee().length, no = blockedList().length, loose = CAT ? L.filter(n => !catFor(n) && n.catSlug !== "-").length : 0, c = cloud();
+  part("القراءة", [["ماذا أقرأ بعدها؟", go(nextPage, 80)], ["ذكّرني برواية", go(forgotten, 80)], see && ["🔖 أرجع لها (" + see + ")", go(seeSheet, 80)], ["سجل القراءة", go(() => historySheet())], ["الإحصاءات", go(statsSheet)]]);
+  part("مكتبتي", [["إضافة عدة روايات", go(bulkSheet)], ["تحديد عدة روايات", go(() => { setTab("lib"); if (!sel) startSelect(null); })], ["إدارة القوائم", go(shelvesSheet)], loose && ["ربط بالفهرس (" + loose + ")", go(unlinkedSheet)], no && ["👎 لم تعجبني (" + no + ")", go(blockedSheet, 80)]]);
+  part("النسخ الاحتياطي والمزامنة", [[c ? "النسخ التلقائي ✓" : "نسخ تلقائي", go(cloudSheet), c ? "" : "primary"], ["تصدير ملف", () => { back(); exportSync(); }], ["استيراد ملف", () => { back(); $("#fileIn").click(); }],
+    meta.undoImport && ["تراجع عن آخر استيراد", go(async () => { if (await ask("يرجع ما غيّره استيراد " + ago(meta.undoImport.t) + " إلى ما كان قبله، إلا ما قرأته أو غيّرته بعده. متابعة؟")) await undoImport(); }, 80)]],
+    (c && c.at ? "آخر نسخة تلقائية: " + ago(c.at) + "." : meta.lastExport ? "آخر تصدير: " + ago(meta.lastExport) + "." : "مكتبتك محفوظة في هذا الجهاز فقط.") + " الملف ينقل مكتبتك إلى جهاز آخر، ولا ينقل فصول EPUB.");
+  part("القراءة بلا إنترنت", [["استيراد ملف EPUB", () => { back(); pickBooks(null); }], ["كيف أحصل عليه؟", go(helpSheet)]]);
+  const set = part("الإعدادات", [["ما لا أقترحه عليك", go(wantsSheet)], ["حالة التطبيق", go(healthSheet)]]); menuExtras(set);
 }
 function statsSheet(){
   const f = sheet("الإحصاءات"); const L = visible(); const log = meta.readLog || {};
@@ -868,8 +880,10 @@ document.addEventListener("DOMContentLoaded", async () => {
     history.replaceState(null, "", location.pathname);
     try { localStorage.removeItem("away"); } catch(e) {}
     // wait a moment for the saved catalog (it helps match the name), never for a slow network
-    if (lib().length) await Promise.race([catReady, new Promise(r => setTimeout(r, 2500))]);
-    if (lib().length) handleLink({url: sp.get("url") || "", title: sp.get("title") || "", text: sp.get("text") || ""});
+    const shared = {url: sp.get("url") || "", title: sp.get("title") || "", text: sp.get("text") || ""};
+    const known = lib().length && matchNovel(shared.url || (shared.text.match(/https?:\/\/[^\s]+/) || [""])[0], shared.title + " " + shared.text);
+    if (lib().length && !known) await Promise.race([catReady, new Promise(r => setTimeout(r, 2500))]);
+    if (lib().length) handleLink(shared);
     else toast("استورد مكتبتك أولًا، ثم شارك الفصل مرة أخرى");
   }
   rescueVoice().catch(() => {});

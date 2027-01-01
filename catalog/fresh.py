@@ -76,7 +76,7 @@ def main(max_pages=MAX_PAGES):
                 was = items.get(slug, base[slug]); now = [max(latest, was[0]), max(full, was[1])]
                 if now != list(was): items[slug] = now; changed += 1
             else:
-                was = new.get(slug); row = [slug, title, author, max(latest, was[3] if was else 0), full, was[5] if was else []]
+                was = new.get(slug); row = [slug, title, author, max(latest, was[3] if was else 0), max(full, was[4]) if was else full, was[5] if was else []]
                 if row != was: new[slug] = row; changed += 1
         return changed
 
